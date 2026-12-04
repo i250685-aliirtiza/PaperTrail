@@ -1,0 +1,580 @@
+#include "../../include/workspace/FolderTree.hpp"
+#include "../../include/shared/StableSort.hpp"
+#include <string>
+
+namespace papertrail {
+
+using namespace std;
+
+struct FolderTree::Node {
+    string name;
+    EntryType type;
+    Node* parent;
+    FolderID folder;
+    FileID file;
+    uint64_t creationOrder;
+    DynamicArray<Node*> children;
+
+    Node(const char* entryName, EntryType entryType, Node* parentNode,
+         FolderID folderId, FileID fileId, uint64_t order)
+        : name(entryName), type(entryType), parent(parentNode), folder(folderId), file(fileId),
+          creationOrder(order) {}
+
+    ~Node() {
+        for (int index = 0; index < children.size(); ++index) {
+            delete children[index];
+        }
+    }
+
+    Node* findChild(const string& childName) const {
+        for (int index = 0; index < children.size(); ++index) {
+            if (children[index]->name == childName) {
+                return children[index];
+            }
+        }
+        return nullptr;
+    }
+
+    void appendPath(string& path) const {
+        if (parent != nullptr) {
+            parent->appendPath(path);
+            path += '/';
+            path += name;
+        }
+    }
+
+    void collectDocumentIds(DynamicArray<FileID>& output) const {
+        if (type == EntryType::Document) {
+            output.pushBack(file);
+            return;
+        }
+
+        for (int index = 0; index < children.size(); ++index) {
+            children[index]->collectDocumentIds(output);
+        }
+    }
+
+    Node* findFolder(FolderID id) {
+        if (folder == id) {
+            return this;
+        }
+        for (int index = 0; index < children.size(); ++index) {
+            Node* found = children[index]->findFolder(id);
+            if (found != nullptr) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    const Node* findDocument(FileID id) const {
+        if (type == EntryType::Document) {
+            if (file == id) {
+                return this;
+            }
+            return nullptr;
+        }
+        for (int index = 0; index < children.size(); ++index) {
+            const Node* found = children[index]->findDocument(id);
+            if (found != nullptr) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    void detachChild(Node* child) {
+        int index = 0;
+        while (children[index] != child) {
+            ++index;
+        }
+        for (; index + 1 < children.size(); ++index) {
+            children[index] = children[index + 1];
+        }
+        Node* unused = nullptr;
+        children.popBack(unused);
+        child->parent = nullptr;
+    }
+
+    const char* validateSubtree(const Node* expectedParent) const;
+};
+
+struct FolderTree::BinItem {
+    BinID id;
+    FolderID originalParent;
+    Node* node;
+    BinItem* next;
+};
+
+namespace {
+
+bool validName(const string& name) {
+    if (name.empty() || name.size() > 32 || name == "." || name == "..") {
+        return false;
+    }
+    for (char character : name) {
+        bool letter = (character >= 'A' && character <= 'Z') ||
+                      (character >= 'a' && character <= 'z');
+        bool digit = character >= '0' && character <= '9';
+        if (!letter && !digit && character != '.' && character != '_' && character != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+char lowerAscii(char character) {
+    if (character >= 'A' && character <= 'Z') {
+        return static_cast<char>(character - 'A' + 'a');
+    }
+    return character;
+}
+
+int compareNames(const char* first, const char* second) {
+    while (*first != '\0' && lowerAscii(*first) == lowerAscii(*second)) {
+        ++first;
+        ++second;
+    }
+    return lowerAscii(*first) - lowerAscii(*second);
+}
+
+const char* extension(const string& name) {
+    auto dot = name.find_last_of('.');
+    if (dot == string::npos) {
+        return "";
+    }
+    return name.c_str() + dot + 1;
+}
+
+string restoredName(const string& name, int attempt) {
+    string suffix;
+    if (attempt <= 3) {
+        for (int count = 0; count < attempt; ++count) {
+            suffix += "_restored";
+        }
+    } else {
+        suffix = "_restored" + to_string(attempt);
+    }
+
+    size_t dot = name.find_last_of('.');
+    string base = name.substr(0, dot);
+    string ending;
+    if (dot != string::npos) {
+        ending = name.substr(dot, 32 - suffix.size());
+    }
+    return base.substr(0, 32 - suffix.size() - ending.size()) + suffix + ending;
+}
+
+} // namespace
+
+const char* FolderTree::Node::validateSubtree(const Node* expectedParent) const {
+    if (parent != expectedParent) {
+        return "Incorrect parent pointer";
+    }
+    if (creationOrder != 0 && !validName(name)) {
+        return "Invalid entry name";
+    }
+    if (type == EntryType::Document) {
+        if (file == 0 || folder != 0 || !children.empty()) {
+            return "Invalid document node";
+        }
+        return nullptr;
+    }
+    if (type != EntryType::Folder || folder == 0 || file != 0) {
+        return "Invalid folder node";
+    }
+
+    uint64_t previousOrder = 0;
+    for (int index = 0; index < children.size(); ++index) {
+        const Node* child = children[index];
+        if (child == nullptr || child->creationOrder <= previousOrder) {
+            return "Invalid child or creation order";
+        }
+        if (findChild(child->name) != child) {
+            return "Duplicate child name";
+        }
+        const char* problem = child->validateSubtree(this);
+        if (problem != nullptr) {
+            return problem;
+        }
+        previousOrder = child->creationOrder;
+    }
+    return nullptr;
+}
+
+FolderTree::FolderTree() : root_(new Node("", EntryType::Folder, nullptr, 1, 0, 0)) {}
+
+FolderTree::~FolderTree() {
+    delete root_;
+    while (binHead_ != nullptr) {
+        BinItem* item = binHead_;
+        binHead_ = item->next;
+        delete item->node;
+        delete item;
+    }
+}
+
+FolderTree::Node* FolderTree::resolvePath(const char* path, StatusCode& status) const {
+    if (path == nullptr || *path == '\0') {
+        status = StatusCode::InvalidArgument;
+        return nullptr;
+    }
+
+    // Workspace supplies the starting folder by expanding relative paths.
+    Node* current = root_;
+    while (*path != '\0') {
+        if (current->type != EntryType::Folder) {
+            status = StatusCode::WrongEntryType;
+            return nullptr;
+        }
+        if (*path == '/') {
+            ++path;
+            continue;
+        }
+
+        string name;
+        while (*path != '\0' && *path != '/') {
+            name += *path;
+            ++path;
+        }
+
+        if (name == "..") {
+            if (current->parent != nullptr) {
+                current = current->parent;
+            }
+        } else if (name != ".") {
+            current = current->findChild(name);
+            if (current == nullptr) {
+                status = StatusCode::NotFound;
+                return nullptr;
+            }
+        }
+    }
+    status = StatusCode::Success;
+    return current;
+}
+
+PathLookupResult FolderTree::findPath(const char* path) const {
+    PathLookupResult result;
+    const Node* node = resolvePath(path, result.status);
+    if (node != nullptr) {
+        result.type = node->type;
+        result.file = node->file;
+        result.folder = node->folder;
+        node->appendPath(result.resolvedPath);
+        if (result.resolvedPath.empty()) {
+            result.resolvedPath = "/";
+        }
+    }
+    return result;
+}
+
+string FolderTree::documentPath(FileID file) const {
+    string path;
+    const Node* node = root_->findDocument(file);
+    if (node != nullptr) {
+        node->appendPath(path);
+    }
+    return path;
+}
+
+StatusCode FolderTree::addEntry(const char* parentPath, const char* name,
+                                EntryType type, FileID file) {
+    if (name == nullptr || !validName(name)) {
+        return StatusCode::InvalidName;
+    }
+
+    StatusCode status;
+    Node* parent = resolvePath(parentPath, status);
+    if (parent == nullptr) {
+        return status;
+    }
+    if (parent->type != EntryType::Folder) {
+        return StatusCode::WrongEntryType;
+    }
+    if (parent->findChild(name) != nullptr) {
+        return StatusCode::AlreadyExists;
+    }
+
+    FolderID folder = 0;
+    if (type == EntryType::Folder) {
+        folder = nextFolder_;
+    }
+    // Own the new node locally until the parent's child array accepts it.
+    struct PendingNode {
+        Node* node;
+        ~PendingNode() { delete node; }
+    } pending{new Node(name, type, parent, folder, file, nextCreationOrder_)};
+
+    parent->children.pushBack(pending.node);
+    pending.node = nullptr;
+    ++nextCreationOrder_;
+    if (type == EntryType::Folder) {
+        ++nextFolder_;
+    }
+    return StatusCode::Success;
+}
+
+StatusCode FolderTree::createFolder(const char* parent, const char* name) {
+    return addEntry(parent, name, EntryType::Folder, 0);
+}
+
+StatusCode FolderTree::insertDocument(const char* parent, FileID file, const char* name) {
+    if (file == 0) {
+        return StatusCode::InvalidArgument;
+    }
+    return addEntry(parent, name, EntryType::Document, file);
+}
+
+StatusCode FolderTree::removeEntry(const char* path) {
+    StatusCode status;
+    Node* node = resolvePath(path, status);
+    if (node == nullptr) {
+        return status;
+    }
+    if (node == root_) {
+        return StatusCode::InvalidArgument;
+    }
+
+    node->parent->detachChild(node);
+    delete node;
+    return StatusCode::Success;
+}
+
+StatusCode FolderTree::enumerateDocumentsInSubtree(const char* path, DynamicArray<FileID>& output) const {
+    StatusCode status;
+    const Node* start = resolvePath(path, status);
+    if (start == nullptr) {
+        return status;
+    }
+
+    DynamicArray<FileID> documentIds;
+    start->collectDocumentIds(documentIds);
+    output.swapWith(documentIds);
+    return StatusCode::Success;
+}
+
+StatusCode FolderTree::getParent(const char* path, FolderID& output) const {
+    StatusCode status;
+    const Node* node = resolvePath(path, status);
+    if (node == nullptr) {
+        return status;
+    }
+    if (node->parent == nullptr) {
+        return StatusCode::NotFound;
+    }
+    output = node->parent->folder;
+    return StatusCode::Success;
+}
+
+ExplorerListResult FolderTree::listChildren(const char* path, SortKey key,
+                                            SortDirection direction) const {
+    ExplorerListResult result;
+    const Node* folder = resolvePath(path, result.status);
+    if (folder == nullptr) {
+        return result;
+    }
+    if (folder->type != EntryType::Folder) {
+        result.status = StatusCode::WrongEntryType;
+        return result;
+    }
+
+    int count = folder->children.size();
+    if (count == 0) {
+        return result;
+    }
+    // Sort a copy of the child pointers so the tree keeps its creation order.
+    struct Listing {
+        Node** nodes;
+        ~Listing() { delete[] nodes; }
+    } listing{new Node*[count]};
+    for (int index = 0; index < count; ++index) {
+        listing.nodes[index] = folder->children[index];
+    }
+
+    struct ChildComparator {
+        SortKey key;
+        SortDirection direction;
+
+        bool operator()(const Node* first, const Node* second) const {
+            if (first->type != second->type) {
+                return first->type == EntryType::Folder;
+            }
+            if (first->type == EntryType::Folder) {
+                return compareNames(first->name.c_str(), second->name.c_str()) < 0;
+            }
+
+            // Workspace supplies file metadata for modified-time and size sorting.
+            int order = 0;
+            if (key == SortKey::Name) {
+                order = compareNames(first->name.c_str(), second->name.c_str());
+            } else if (key == SortKey::Extension) {
+                order = compareNames(extension(first->name), extension(second->name));
+            }
+
+            if (direction == SortDirection::Descending) {
+                return order > 0;
+            }
+            return order < 0;
+        }
+    };
+
+    ChildComparator comesBefore{key, direction};
+    StableSort<Node*, ChildComparator>::sort(listing.nodes, count, comesBefore);
+
+    result.entries.reserve(count);
+    for (int index = 0; index < count; ++index) {
+        const Node* child = listing.nodes[index];
+        ExplorerEntry entry;
+        entry.type = child->type;
+        entry.folder = child->folder;
+        entry.file = child->file;
+        entry.name = child->name;
+        result.entries.pushBack(entry);
+    }
+    return result;
+}
+
+FolderTree::BinItem** FolderTree::findBinItem(BinID bin) {
+    // Return the link to the record so callers can unlink it in one assignment.
+    BinItem** link = &binHead_;
+    while (*link != nullptr && (*link)->id != bin) {
+        link = &(*link)->next;
+    }
+    return link;
+}
+
+BinResult FolderTree::moveToBin(const char* path, BinID bin) {
+    BinResult result;
+    result.bin = bin;
+    if (bin == 0 || bin <= lastBinId_) {
+        result.status = StatusCode::InvalidArgument;
+        return result;
+    }
+
+    Node* node = resolvePath(path, result.status);
+    if (node == nullptr) {
+        return result;
+    }
+    if (node == root_) {
+        result.status = StatusCode::InvalidArgument;
+        return result;
+    }
+
+    node->appendPath(result.resultingPath);
+    Node* parent = node->parent;
+    BinItem* item = new BinItem{bin, parent->folder, node, binHead_};
+    parent->detachChild(node);
+    binHead_ = item;
+    lastBinId_ = bin;
+    return result;
+}
+
+BinResult FolderTree::restoreFromBin(BinID bin, const char* destination, const char* name) {
+    BinResult result;
+    result.bin = bin;
+    BinItem** link = findBinItem(bin);
+    BinItem* item = *link;
+    if (item == nullptr) {
+        result.status = StatusCode::NotFound;
+        return result;
+    }
+
+    Node* parent = nullptr;
+    if (destination == nullptr || *destination == '\0') {
+        parent = root_->findFolder(item->originalParent);
+        if (parent == nullptr) {
+            parent = root_;
+            result.originalParentMissing = true;
+        }
+    } else {
+        parent = resolvePath(destination, result.status);
+        if (parent == nullptr) {
+            return result;
+        }
+        if (parent->type != EntryType::Folder) {
+            result.status = StatusCode::WrongEntryType;
+            return result;
+        }
+    }
+
+    Node* node = item->node;
+    string requestedName = node->name;
+    if (name != nullptr && *name != '\0') {
+        requestedName = name;
+        if (!validName(requestedName)) {
+            result.status = StatusCode::InvalidName;
+            return result;
+        }
+    }
+
+    string newName = requestedName;
+    int attempt = 1;
+    while (parent->findChild(newName) != nullptr) {
+        result.nameCollisionResolved = true;
+        newName = restoredName(requestedName, attempt);
+        ++attempt;
+    }
+
+    parent->appendPath(result.resultingPath);
+    result.resultingPath += '/';
+    result.resultingPath += newName;
+    parent->children.pushBack(node);
+
+    // Put the restored node back in creation order without moving other nodes.
+    int index = parent->children.size() - 1;
+    while (index > 0 && parent->children[index - 1]->creationOrder > node->creationOrder) {
+        parent->children[index] = parent->children[index - 1];
+        --index;
+    }
+    parent->children[index] = node;
+    node->name.swap(newName);
+    node->parent = parent;
+    *link = item->next;
+    delete item;
+    return result;
+}
+
+StatusCode FolderTree::permanentlyDeleteBinItem(BinID bin, DynamicArray<FileID>& deletedDocuments) {
+    BinItem** link = findBinItem(bin);
+    BinItem* item = *link;
+    if (item == nullptr) {
+        return StatusCode::NotFound;
+    }
+
+    DynamicArray<FileID> documentIds;
+    item->node->collectDocumentIds(documentIds);
+    deletedDocuments.swapWith(documentIds);
+    *link = item->next;
+    delete item->node;
+    delete item;
+    return StatusCode::Success;
+}
+
+DiagnosticResult FolderTree::validate() const {
+    if (root_ == nullptr || root_->type != EntryType::Folder || root_->folder != 1 ||
+        !root_->name.empty() || root_->creationOrder != 0) {
+        return {StatusCode::InternalError, "Invalid root folder"};
+    }
+    const char* problem = root_->validateSubtree(nullptr);
+    if (problem != nullptr) {
+        return {StatusCode::InternalError, problem};
+    }
+
+    BinID previousId = 0;
+    for (const BinItem* item = binHead_; item != nullptr; item = item->next) {
+        if (item->id == 0 || item->id > lastBinId_ ||
+            (previousId != 0 && item->id >= previousId) || item->originalParent == 0 ||
+            item->node == nullptr || item->node->creationOrder == 0) {
+            return {StatusCode::InternalError, "Invalid recycle bin record"};
+        }
+        problem = item->node->validateSubtree(nullptr);
+        if (problem != nullptr) {
+            return {StatusCode::InternalError, problem};
+        }
+        previousId = item->id;
+    }
+    return {StatusCode::Success, ""};
+}
+
+} // namespace papertrail

@@ -1,3 +1,48 @@
 #pragma once
 #include "../shared/Results.hpp"
-namespace papertrail { class FolderTree { public: FolderTree(); ~FolderTree(); FolderTree(const FolderTree&) = delete; FolderTree& operator=(const FolderTree&) = delete; FolderTree(FolderTree&&) = delete; FolderTree& operator=(FolderTree&&) = delete; /* Returns the entry type and a FileID or FolderID, with O(1) expected path lookup. */ PathLookupResult findPath(const char* path) const; StatusCode createFolder(const char* parent,const char* name); StatusCode insertDocument(const char* parent,FileID file,const char* name); StatusCode removeEntry(const char* path); /** Enumerates all document IDs within a live document or folder subtree, without transferring ownership. */ StatusCode enumerateDocumentsInSubtree(const char* path, DynamicArray<FileID>& output) const; StatusCode getParent(const char* path,FolderID& output) const; ExplorerListResult listChildren(const char* path,SortKey key=SortKey::Name,SortDirection direction=SortDirection::Ascending) const; BinResult moveToBin(const char* path,BinID bin); BinResult restoreFromBin(BinID bin,const char* destination,const char* name); /** Permanently deletes one BIN ITEM, not a live path; reports its contained FileIDs to callers before owned documents are freed. */ StatusCode permanentlyDeleteBinItem(BinID bin,DynamicArray<FileID>& deletedDocuments); DiagnosticResult validate() const; private: struct Node; Node* root_{}; }; }
+
+namespace papertrail {
+
+class FolderTree {
+public:
+    FolderTree();
+    ~FolderTree();
+    FolderTree(const FolderTree&) = delete;
+    FolderTree& operator=(const FolderTree&) = delete;
+    FolderTree(FolderTree&&) = delete;
+    FolderTree& operator=(FolderTree&&) = delete;
+
+    // Returns the entry type, its stable ID, and its canonical path.
+    PathLookupResult findPath(const char* path) const;
+    StatusCode createFolder(const char* parent, const char* name);
+    StatusCode insertDocument(const char* parent, FileID file, const char* name);
+    StatusCode removeEntry(const char* path);
+    // Replaces output with document IDs in depth-first order on success.
+    StatusCode enumerateDocumentsInSubtree(const char* path, DynamicArray<FileID>& output) const;
+    StatusCode getParent(const char* path, FolderID& output) const;
+    ExplorerListResult listChildren(const char* path, SortKey key = SortKey::Name,
+                                    SortDirection direction = SortDirection::Ascending) const;
+    BinResult moveToBin(const char* path, BinID bin);
+    // A null or empty destination/name uses the original parent/name.
+    BinResult restoreFromBin(BinID bin, const char* destination, const char* name);
+    // Deletes a bin item and reports its document IDs before Workspace frees them.
+    StatusCode permanentlyDeleteBinItem(BinID bin, DynamicArray<FileID>& deletedDocuments);
+    DiagnosticResult validate() const;
+
+private:
+    friend class Workspace;
+    struct Node;
+    struct BinItem;
+    Node* resolvePath(const char* path, StatusCode& status) const;
+    StatusCode addEntry(const char* parent, const char* name, EntryType type, FileID file);
+    BinItem** findBinItem(BinID bin);
+    std::string documentPath(FileID file) const;
+
+    Node* root_;
+    FolderID nextFolder_ = 2;
+    std::uint64_t nextCreationOrder_ = 1;
+    BinItem* binHead_ = nullptr;
+    BinID lastBinId_ = 0;
+};
+
+} // namespace papertrail
