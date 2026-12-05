@@ -327,4 +327,14 @@ DiagnosticResult CommitDAG::validate() const {
         return result;
     }
 }
+
+std::size_t CommitDAG::headReferenceCount() const {
+    std::size_t total = 0;
+
+    commits_.forEach([&](const CommitID&,Commit* const& commit){
+        total += commit->headReferences;
+    });
+
+    return total;
+}
 }

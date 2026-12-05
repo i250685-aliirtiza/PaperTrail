@@ -56,6 +56,7 @@ public:
     bool isAncestor(const Commit* ancestor,const Commit* descendant) const;
     CommonAncestorResult commonAncestor(const Commit* first,const Commit* second) const;
     DiagnosticResult validate() const;
+    std::size_t headReferenceCount() const;
 };
 }
 
