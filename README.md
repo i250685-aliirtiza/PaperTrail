@@ -33,3 +33,18 @@ The focused checks can be built and run with `cmake --build build --target works
 - Joint: Shared identity contracts, memory tracker, integration and testing
 
 The official instructor project statement governs requirements.
+
+## Submission verification (Linux / GCC)
+
+From the extracted project root, compile the application directly and run the instructor's first full script:
+
+```sh
+g++ -std=c++17 -Wall -Wextra -pedantic -O2 $(find src -name '*.cpp' | sort) -o papertrail
+./papertrail script.txt
+```
+
+`script.txt` reproduces the first full script example (food/menu.txt). Tests with separate entry points are isolated under `tests/`; do not compile them into the main application. `tests/bloom_experiment.txt` reproduces the report measurements. `tests/integration_walkthrough.txt` exercises the team's extended walkthrough. See the report for observed test results and remaining limitations.
+
+## Reviewed build
+
+See the revision addendum in report.pdf for changes, verification results, and remaining limitations.

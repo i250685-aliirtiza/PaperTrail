@@ -27,6 +27,7 @@ public:
     GraphResult broken() const;
     GraphResult orphans() const;
     DiagnosticResult validate() const;
+    bool matchesLive(const LinkGraph& expected) const;
 
     void cloneFrom(const LinkGraph& source);
     void swapWith(LinkGraph& other);

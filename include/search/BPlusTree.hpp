@@ -11,6 +11,8 @@ class BPlusTree { public:
     PostingResult findExact(const char* token) const;
     PostingResult scanPrefix(const char* prefix) const;
     DiagnosticResult validate() const; void clear();
+    void cloneFrom(const BPlusTree& source);
+    std::size_t postingCount() const;
 private: struct Node; Node* root_{};
 };
 }

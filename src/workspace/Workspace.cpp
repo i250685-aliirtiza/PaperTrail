@@ -620,6 +620,11 @@ const Document* Workspace::getDocumentByFileID(FileID file) const {
     return implementation_->documents[index];
 }
 
+bool Workspace::headMayContain(FileID file,const char* token) const {
+    const Document* document = getDocumentByFileID(file);
+    return document && versionControl_->headMayContain(*document,token);
+}
+
 StatusCode Workspace::resetForFuzz() {
     if (content_ == nullptr) {
         return StatusCode::InternalError;

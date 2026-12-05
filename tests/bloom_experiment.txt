@@ -1,0 +1,4 @@
+fptest bloom 320 7 64
+fptest bloom 640 7 64
+fptest bloom 1280 7 64
+exit

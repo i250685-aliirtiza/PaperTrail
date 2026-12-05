@@ -1,15 +1,15 @@
 #include "../../include/shared/MemoryTracker.hpp"
-#include <cstdlib>
+#include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <new>
 
 namespace {
 
-struct AllocationHeader {
+struct alignas(std::max_align_t) AllocationHeader {
     std::size_t magic;
     std::size_t size;
     bool tracked;
-    void* caller;
     AllocationHeader* next;
 };
 
@@ -22,13 +22,13 @@ AllocationHeader* allocationsList = nullptr;
 // Allocates a block with a header used by every global allocation overload.
 void* allocateBlock(std::size_t size) {
     if (size == 0) size = 1;
+    if (size > static_cast<std::size_t>(-1) - sizeof(AllocationHeader)) throw std::bad_alloc();
     void* raw = std::malloc(sizeof(AllocationHeader) + size);
     if (raw == nullptr) throw std::bad_alloc();
-    AllocationHeader* header = static_cast<AllocationHeader*>(raw);
+    AllocationHeader* header = ::new (raw) AllocationHeader;
     header->magic = allocationMagic;
     header->size = size;
     header->tracked = tracking;
-    header->caller = __builtin_return_address(0);
     header->next = allocationsList;
     allocationsList = header;
     if (tracking) ++allocations;
@@ -86,23 +86,27 @@ std::size_t MemoryTracker::freeCount() { return frees; }
 std::size_t MemoryTracker::liveAllocations() {
     std::size_t live = 0;
     for (AllocationHeader* header = allocationsList; header != nullptr; header = header->next) {
-        if (header->magic == allocationMagic && header->tracked) {
-            std::fprintf(stderr, "LIVE size=%zu ptr=%p caller=%p\\n", header->size, static_cast<void*>(header + 1), header->caller);
-            ++live;
-        }
+        if (header->magic == allocationMagic && header->tracked) ++live;
     }
     return live;
 }
 
-// Formats the final allocation report for the application terminal.
+// Formats a snapshot without counting temporary report-string allocations.
 std::string MemoryTracker::finalReport() {
-    return "allocations: " + std::to_string(allocations) +
-           " frees: " + std::to_string(frees) +
-           " live: " + std::to_string(liveAllocations());
+    const std::size_t allocationSnapshot = allocations;
+    const std::size_t freeSnapshot = frees;
+    const std::size_t liveSnapshot = liveAllocations();
+    char report[128];
+    std::snprintf(report, sizeof(report), "allocations: %zu made, %zu freed, %zu live",
+                  allocationSnapshot, freeSnapshot, liveSnapshot);
+    return report;
 }
 
 // Starts a fresh tracking interval for one application execution.
 void MemoryTracker::reset() {
+    for (AllocationHeader* header = allocationsList; header != nullptr; header = header->next) {
+        header->tracked = false;
+    }
     allocations = 0;
     frees = 0;
     tracking = true;

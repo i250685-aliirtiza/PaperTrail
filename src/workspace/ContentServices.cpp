@@ -3,6 +3,7 @@
 #include "../../include/workspace/EmbedGraph.hpp"
 #include "../../include/workspace/LinkGraph.hpp"
 #include "../../include/workspace/Workspace.hpp"
+#include "../../include/version/VersionControl.hpp"
 #include "../../include/search/Blocklist.hpp"
 #include "../../include/search/BloomFilter.hpp"
 #include "../../include/search/FilterExperiment.hpp"
@@ -43,6 +44,7 @@ public:
         links.cloneFrom(source.links);
         embeds.cloneFrom(source.embeds);
         documents = source.documents;
+        postings.cloneFrom(source.postings);
     }
 
     int positionOf(FileID file) const {
@@ -72,7 +74,7 @@ public:
         status = links.synchronizeSavedLinks(document.file, lines);
         if (status != StatusCode::Success) return status;
 
-        document.bloom.clear();
+        // Preserve the historical bits: deletes and edits never clear them.
         for (int index = 0; index < lines.size(); ++index) {
             DynamicArray<string> tokens;
             status = Tokenizer::tokenizeLine(lines[index].text.c_str(), tokens);
@@ -99,22 +101,12 @@ public:
         if (position < 0) return StatusCode::NotFound;
         StatusCode status = links.onDocumentDeleted(file);
         if (status == StatusCode::Success) status = embeds.onDocumentDeleted(file);
+        if (status == StatusCode::Success) status = postings.purgeDocumentPostings(file);
         if (status == StatusCode::Success) documents.removeAt(position);
         return status;
     }
 
-    StatusCode buildIndex() {
-        for (int index = 0; index < documents.size(); ++index) {
-            const SavedDocument& document = documents[index];
-            if (!document.live) continue;
-            for (int position = 0; position < document.lines.size(); ++position) {
-                const LineData& line = document.lines[position];
-                StatusCode status = postings.applyInsertLine(document.file, line.id, line.text.c_str());
-                if (status != StatusCode::Success) return status;
-            }
-        }
-        return StatusCode::Success;
-    }
+
 };
 
 namespace {
@@ -124,8 +116,6 @@ struct PendingContent {
     ~PendingContent() { delete update; }
 
     StatusCode finish(PreparedContentUpdate*& prepared) {
-        StatusCode status = update->buildIndex();
-        if (status != StatusCode::Success) return status;
         prepared = update;
         update = nullptr;
         return StatusCode::Success;
@@ -150,7 +140,7 @@ ContentServices::ContentServices(Workspace& workspace) : implementation_(new Imp
 ContentServices::~ContentServices() { delete implementation_; }
 
 StatusCode ContentServices::prepareSavedChanges(FileID file, const OrderStatisticAVL& candidateSavedText,
-                                               const RingQueue<Operation>&,
+                                               const RingQueue<Operation>& operations,
                                                PreparedContentUpdate*& prepared) {
     if (prepared != nullptr) return StatusCode::InvalidArgument;
     const PreparedContentUpdate& published = *implementation_->published;
@@ -166,6 +156,17 @@ StatusCode ContentServices::prepareSavedChanges(FileID file, const OrderStatisti
         published.embeds.validateProposed(file, lines, implementation_->embedCycle);
     }
     if (status != StatusCode::Success) return status;
+    // Apply each staged operation to the cloned B+ index.
+    for (std::size_t i = 0; i < operations.size(); ++i) {
+        const Operation& op = operations.get(i);
+        if (op.type() == OperationType::InsertLine)
+            status = pending.update->postings.applyInsertLine(file, op.lineID(), op.newText().c_str());
+        else if (op.type() == OperationType::DeleteLine)
+            status = pending.update->postings.applyDeleteLine(file, op.lineID(), op.oldText().c_str());
+        else
+            status = pending.update->postings.applyEditLine(file, op.lineID(), op.oldText().c_str(), op.newText().c_str());
+        if (status != StatusCode::Success) return status;
+    }
     return pending.finish(prepared);
 }
 
@@ -184,6 +185,9 @@ StatusCode ContentServices::prepareLifecycle(ContentLifecycleKind kind, const Dy
             implementation_->workspace.getDocumentPath(forkDestination));
         if (status != StatusCode::Success) return status;
         status = candidate.saveLines(candidate.positionOf(forkDestination), published.documents[source].lines);
+        if (status != StatusCode::Success) return status;
+        candidate.documents[candidate.positionOf(forkDestination)].bloom = published.documents[source].bloom;
+        status = candidate.postings.copyDocumentPostings(forkSource, forkDestination);
         if (status != StatusCode::Success) return status;
     } else {
         for (int index = 0; index < files.size(); ++index) {
@@ -296,34 +300,34 @@ SearchResult ContentServices::search(const char* query, bool prefix) const {
         return result;
     }
     const PreparedContentUpdate& published = *implementation_->published;
-    PostingResult postings = prefix ? published.postings.searchPrefix(token.c_str())
-                                   : published.postings.searchExact(token.c_str());
-    result.status = postings.status;
-    if (result.status != StatusCode::Success) return result;
-    for (int index = 0; index < published.documents.size(); ++index) {
-        const SavedDocument& saved = published.documents[index];
+    HashMap<FileID,bool> allowed;
+    for (int i = 0; i < published.documents.size(); ++i) {
+        const SavedDocument& saved = published.documents[i];
         if (!saved.live) continue;
         ++result.bloomTotal;
-        if (!prefix && !saved.bloom.possiblyContains(token.c_str())) continue;
+        if (!prefix && !implementation_->workspace.headMayContain(saved.file, token.c_str())) continue;
         if (!prefix) ++result.bloomPassed;
-        const Document* document = implementation_->workspace.getDocumentByFileID(saved.file);
-        if (document == nullptr) continue;
-
-        bool matched = false;
-        for (int position = 0; position < saved.lines.size(); ++position) {
-            const LineData& line = saved.lines[position];
-            for (int hit = 0; hit < postings.postings.size(); ++hit) {
-                const Posting& posting = postings.postings[hit];
-                if (posting.file == saved.file && posting.line == line.id) {
-                    SearchHit entry{saved.file, line.id, 0, document->getName(), line.author, line.text};
-                    entry.position = position + 1;
-                    result.hits.pushBack(entry);
-                    matched = true;
-                    break;
-                }
-            }
-        }
-        if (matched) ++result.documentsMatched;
+        allowed.insert(saved.file, true);
+    }
+    if (allowed.empty()) return result;
+    PostingResult postings = prefix ? published.postings.searchPrefix(token.c_str())
+                                   : published.postings.searchExact(token.c_str());
+    if (postings.status == StatusCode::NotFound) return result;
+    result.status = postings.status;
+    if (result.status != StatusCode::Success) return result;
+    FileID previousMatched = 0;
+    // B+ posting lists are already sorted by FileID then LineID.
+    for (int i = 0; i < postings.postings.size(); ++i) {
+        const Posting& posting = postings.postings[i];
+        if (!allowed.contains(posting.file)) continue;
+        const Document* doc = implementation_->workspace.getDocumentByFileID(posting.file);
+        if (!doc || doc->isBinned()) continue;
+        LineData line;
+        int rank = 0;
+        if (!doc->getText().getById(posting.line,line) || !doc->getText().getPosition(posting.line,rank)) continue;
+        SearchHit hit{posting.file, posting.line, static_cast<std::size_t>(rank), doc->getName(), line.author, line.text};
+        result.hits.pushBack(hit);
+        if (previousMatched != posting.file) { ++result.documentsMatched; previousMatched = posting.file; }
     }
     return result;
 }
@@ -349,12 +353,57 @@ FilterExperimentResult ContentServices::falsePositiveCounting(std::size_t counte
     return implementation_->experiment.runCounting(counters, hashes, insertions, 10000, seed);
 }
 
-DiagnosticResult ContentServices::validateAll() const {
+DiagnosticResult ContentServices::validateAll(const VersionControl& versions) const {
     const PreparedContentUpdate& published = *implementation_->published;
     DiagnosticResult result = published.links.validate();
     if (result.status == StatusCode::Success) result = published.embeds.validate();
     if (result.status == StatusCode::Success) result = published.postings.validateIndex();
     if (result.status == StatusCode::Success) result = implementation_->blocklist.validate();
+    if (result.status != StatusCode::Success) return result;
+    PreparedContentUpdate rebuilt;
+    size_t expectedPostings = 0;
+    DynamicArray<Document*> live;
+    implementation_->workspace.enumerateLiveDocuments(live);
+    for (int i = 0; i < live.size(); ++i) {
+        if (published.positionOf(live[i]->getFileID()) < 0)
+            return {StatusCode::InternalError, "missing live document in content registry"};
+    }
+    for (int i = 0; i < published.documents.size(); ++i) {
+        const SavedDocument& saved = published.documents[i];
+        const Document* doc = implementation_->workspace.getDocumentByFileID(saved.file);
+        if (!doc || saved.live == doc->isBinned()) return {StatusCode::InternalError, "content visibility mismatch"};
+        ViewResult view = versions.viewCommit(*doc, versions.getHead(*doc));
+        if (view.status != StatusCode::Success || view.lines.size() != saved.lines.size())
+            return {StatusCode::InternalError, "saved text replay mismatch"};
+        if (saved.live && rebuilt.registerDocument(saved.file, implementation_->workspace.getDocumentPath(saved.file)) != StatusCode::Success)
+            return {StatusCode::InternalError, "graph rebuild registration failed"};
+        for (int j = 0; j < view.lines.size(); ++j) {
+            const LineData& line = view.lines[j];
+            if (line.id != saved.lines[j].id || line.text != saved.lines[j].text || line.author != saved.lines[j].author)
+                return {StatusCode::InternalError, "saved line replay mismatch"};
+            DynamicArray<string> tokens, unique;
+            Tokenizer::tokenizeLine(line.text.c_str(), tokens);
+            Tokenizer::uniqueTokens(tokens, unique);
+            for (int t = 0; t < unique.size(); ++t) {
+                if (!versions.headMayContain(*doc, unique[t].c_str()))
+                    return {StatusCode::InternalError, "commit Bloom false negative"};
+                PostingResult hits = published.postings.searchExact(unique[t].c_str());
+                bool found = false;
+                for (int h = 0; h < hits.postings.size(); ++h)
+                    if (hits.postings[h].file == saved.file && hits.postings[h].line == line.id) found = true;
+                if (!found) return {StatusCode::InternalError, "missing expected B+ posting"};
+                ++expectedPostings;
+            }
+        }
+    }
+    if (published.postings.postingCount() != expectedPostings) return {StatusCode::InternalError, "unexpected B+ posting"};
+    for (int i = 0; i < published.documents.size(); ++i) {
+        const SavedDocument& saved = published.documents[i];
+        if (saved.live && rebuilt.saveLines(rebuilt.positionOf(saved.file), saved.lines) != StatusCode::Success)
+            return {StatusCode::InternalError, "graph rebuild failed"};
+    }
+    if (!published.links.matchesLive(rebuilt.links) || !published.embeds.matchesLive(rebuilt.embeds))
+        return {StatusCode::InternalError, "graph differs from saved text rebuild"};
     return result;
 }
 

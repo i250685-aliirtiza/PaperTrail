@@ -8,7 +8,24 @@ namespace papertrail {
 
     template<class K, class V>
     class HashMap {
+    private:
+        struct Entry;
     public:
+        // Read-only traversal in bucket and chain order. Invalidated by map mutation.
+        class Cursor {
+        public:
+            bool valid() const;
+            const K& key() const;
+            const V& value() const;
+            void advance();
+        private:
+            friend class HashMap<K, V>;
+            explicit Cursor(const HashMap& map);
+            const HashMap& map_;
+            std::size_t bucket_;
+            const Entry* current_;
+        };
+        Cursor cursor() const;
         // Constructs a map with implementation-defined bucket count. 
         explicit HashMap(std::size_t buckets = 8);
         // Releases owned entries.
@@ -42,7 +59,6 @@ namespace papertrail {
         void forEach(Visitor visitor) const;
 
     private:
-        struct Entry;
         Entry** buckets_{};
         std::size_t bucketCount_{};
         std::size_t size_{};
@@ -59,6 +75,39 @@ namespace papertrail {
         V value;
         Entry* next;
     };
+
+    template<class K, class V>
+    HashMap<K, V>::Cursor::Cursor(const HashMap<K, V>& map)
+        : map_(map), bucket_(0), current_(nullptr) {
+        while (bucket_ < map_.bucketCount_ && map_.buckets_[bucket_] == nullptr)
+            ++bucket_;
+        if (bucket_ < map_.bucketCount_)
+            current_ = map_.buckets_[bucket_];
+    }
+
+    template<class K, class V>
+    bool HashMap<K, V>::Cursor::valid() const { return current_ != nullptr; }
+
+    template<class K, class V>
+    const K& HashMap<K, V>::Cursor::key() const { return current_->key; }
+
+    template<class K, class V>
+    const V& HashMap<K, V>::Cursor::value() const { return current_->value; }
+
+    template<class K, class V>
+    void HashMap<K, V>::Cursor::advance() {
+        if (!current_) return;
+        current_ = current_->next;
+        if (current_) return;
+        ++bucket_;
+        while (bucket_ < map_.bucketCount_ && map_.buckets_[bucket_] == nullptr)
+            ++bucket_;
+        if (bucket_ < map_.bucketCount_)
+            current_ = map_.buckets_[bucket_];
+    }
+
+    template<class K, class V>
+    typename HashMap<K, V>::Cursor HashMap<K, V>::cursor() const { return Cursor(*this); }
 
     template<class K, class V>
     HashMap<K, V>::HashMap(std::size_t buckets)

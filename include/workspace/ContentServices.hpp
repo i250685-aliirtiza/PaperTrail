@@ -6,7 +6,7 @@
 #include "../version/Operation.hpp"
 #include "OrderStatisticAVL.hpp"
 namespace papertrail {
-class Workspace; class PreparedContentUpdate;
+class Workspace; class VersionControl; class PreparedContentUpdate;
 class ContentServices {
 public:
     explicit ContentServices(Workspace& workspace); ~ContentServices(); ContentServices(const ContentServices&) = delete; ContentServices& operator=(const ContentServices&) = delete; ContentServices(ContentServices&&) = delete; ContentServices& operator=(ContentServices&&) = delete;
@@ -30,7 +30,7 @@ public:
     WordListResult blockedWords() const; BlocklistResult checkBlockedLine(const char* text) const;
     FilterExperimentResult falsePositiveBloom(std::size_t bits,std::size_t hashes,std::size_t insertions,std::uint64_t seed) const;
     FilterExperimentResult falsePositiveCounting(std::size_t counters,std::size_t hashes,std::size_t insertions,std::uint64_t seed) const;
-    DiagnosticResult validateAll() const; StatusCode resetForFuzz();
+    DiagnosticResult validateAll(const VersionControl& versions) const; StatusCode resetForFuzz();
 private: struct Impl; Impl* implementation_;
 };
 }

@@ -49,6 +49,7 @@ public:
     StatusCode setText(FileID file, const char* folder, const DynamicArray<LineData>& lines, bool embeds);
     GraphResult broken() const;
     DiagnosticResult validate() const;
+    bool matchesLive(const Graph& expected) const;
 
 private:
     void refreshAll();

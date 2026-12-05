@@ -67,14 +67,12 @@ DynamicArray<FileID> findCycle(const Graph& graph) {
     return cycle;
 }
 
-template<class Change>
-StatusCode updateEmbeds(Graph& graph, Change change) {
-    return update(graph, [&](Graph& candidate) {
-        StatusCode status = change(candidate);
-        if (status != StatusCode::Success) return status;
-        if (!findCycle(candidate).empty()) return StatusCode::EmbedCycle;
-        return StatusCode::Success;
-    });
+// Publish only a successful candidate that does not create an embed cycle.
+StatusCode finishEmbedUpdate(Graph& graph, Graph& candidate, StatusCode status) {
+    if (status != StatusCode::Success) return status;
+    if (!findCycle(candidate).empty()) return StatusCode::EmbedCycle;
+    graph.swapWith(candidate);
+    return StatusCode::Success;
 }
 
 void appendExpansion(const Graph& graph, int index, const DynamicArray<LineData>& lines,
@@ -113,19 +111,33 @@ EmbedGraph::EmbedGraph() : graph_(new Graph) {}
 EmbedGraph::~EmbedGraph() { delete graph_; }
 
 StatusCode EmbedGraph::onDocumentCreated(FileID file) {
-    return update(*graph_, [file](Graph& graph) { return graph.create(file); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.create(file);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 StatusCode EmbedGraph::setDocumentPath(FileID file, const char* path) {
-    return updateEmbeds(*graph_, [file, path](Graph& graph) { return graph.setPath(file, path); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setPath(file, path);
+    return finishEmbedUpdate(*graph_, candidate, status);
 }
 
 StatusCode EmbedGraph::onDocumentBinned(FileID file, bool binned) {
-    return updateEmbeds(*graph_, [file, binned](Graph& graph) { return graph.setBinned(file, binned); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setBinned(file, binned);
+    return finishEmbedUpdate(*graph_, candidate, status);
 }
 
 StatusCode EmbedGraph::onDocumentDeleted(FileID file) {
-    return update(*graph_, [file](Graph& graph) { return graph.erase(file); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.erase(file);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 DynamicArray<FileID> EmbedGraph::cycleTrace(FileID source, FileID target) const {
@@ -192,7 +204,10 @@ StatusCode EmbedGraph::applySavedChanges(FileID source, const char* text) {
 
 StatusCode EmbedGraph::applySavedChanges(FileID source, const DynamicArray<LineData>& lines) {
     if (!graph_->isLive(graph_->lookup(source))) return StatusCode::NotFound;
-    return updateEmbeds(*graph_, [&](Graph& graph) { return graph.setText(source, nullptr, lines, true); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setText(source, nullptr, lines, true);
+    return finishEmbedUpdate(*graph_, candidate, status);
 }
 
 ExpandResult EmbedGraph::expand(FileID file) const {
@@ -219,6 +234,7 @@ DiagnosticResult EmbedGraph::validate() const {
     return result;
 }
 
+bool EmbedGraph::matchesLive(const EmbedGraph& expected) const { return graph_->matchesLive(*expected.graph_); }
 void EmbedGraph::cloneFrom(const EmbedGraph& source) { graph_->copyFrom(*source.graph_); }
 void EmbedGraph::swapWith(EmbedGraph& other) { graph_->swapWith(*other.graph_); }
 

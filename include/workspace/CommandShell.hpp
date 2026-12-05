@@ -13,6 +13,8 @@ public:
     ConflictChoice resolve(const ConflictInfo& conflict) override;
     std::string formatResult(StatusCode status) const;
     Tick currentTick() const; void requestExit(); StatusCode resetForFuzz();
+    StatusCode executeFuzzLine(const std::string& command, const std::string& answer);
+    void finishFuzz();
 private:
     struct ScriptInput;
     std::string prompt() const;

@@ -10,9 +10,10 @@ CommitDAG::CommitDAG() = default;
 
 CommitDAG::~CommitDAG(){
     // The map owns the registered objects, not the parent pointers.
-    commits_.forEach([](const CommitID&,Commit* const& commit){
+    for(HashMap<CommitID,Commit*>::Cursor cursor = commits_.cursor(); cursor.valid(); cursor.advance()){
+        Commit* commit = cursor.value();
         delete commit;
-    });
+    }
 }
 
 Commit* CommitDAG::prepareCommit(Commit* first,Commit* second,const RingQueue<Operation>* operations,Tick tick){
@@ -55,7 +56,7 @@ Commit* CommitDAG::prepareCommit(Commit* first,Commit* second,const RingQueue<Op
                 delete prepared;
                 return nullptr;
             }
-            for(std::size_t j = 0; j < tokens.size(); j++)
+            for(int j = 0; j < tokens.size(); j++)
                 prepared->bloom.add(tokens[j].c_str());
         }
         return prepared;
@@ -168,10 +169,11 @@ void CommitDAG::releaseReference(Commit* commit){
 
 std::uint64_t CommitDAG::newStamp() const {
     if(stamp_ == std::numeric_limits<std::uint64_t>::max()){
-        commits_.forEach([](const CommitID&,Commit* const& commit){
+        for(HashMap<CommitID,Commit*>::Cursor cursor = commits_.cursor(); cursor.valid(); cursor.advance()){
+            Commit* commit = cursor.value();
             commit->firstStamp = 0;
             commit->secondStamp = 0;
-        });
+        }
         stamp_ = 0;
     }
     return ++stamp_;
@@ -264,30 +266,33 @@ DiagnosticResult CommitDAG::validate() const {
         // Address map detects an invalid parent without dereferencing it.
         HashMap<std::uint64_t,Commit*> addresses;
         HashMap<CommitID,std::size_t> children;
-        commits_.forEach([&](const CommitID& id,Commit* const& commit){
+        for(HashMap<CommitID,Commit*>::Cursor cursor = commits_.cursor(); cursor.valid(); cursor.advance()){
+            CommitID id = cursor.key();
+            Commit* commit = cursor.value();
             if(!commit || !commit->registered || id == 0 || commit->id != id){
                 result.status = StatusCode::InternalError;
                 result.details = "Invalid commit registry entry";
-                return;
+                continue;
             }
             if(!addresses.insert(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(commit)),commit) || !children.insert(id,0))
                 throw std::bad_alloc();
-        });
+        }
         if(result.status != StatusCode::Success)
             return result;
-        commits_.forEach([&](const CommitID&,Commit* const& commit){
+        for(HashMap<CommitID,Commit*>::Cursor cursor = commits_.cursor(); cursor.valid(); cursor.advance()){
+            Commit* commit = cursor.value();
             if(result.status != StatusCode::Success)
-                return;
+                return result;
             Commit* parents[2] = {commit->parent1,commit->parent2};
             if((parents[1] && !parents[0]) || (parents[1] && parents[0] == parents[1])){
                 result.status = StatusCode::InternalError;
                 result.details = "Invalid parent layout";
-                return;
+                return result;
             }
             if(!parents[0] && (commit->depth != 0 || !commit->operations.empty())){
                 result.status = StatusCode::InternalError;
                 result.details = "Invalid root commit";
-                return;
+                return result;
             }
             std::size_t maxDepth = 0;
             for(int i = 0; i < 2; i++){
@@ -297,28 +302,34 @@ DiagnosticResult CommitDAG::validate() const {
                 if(!addresses.contains(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(parent))) || parent->depth >= commit->depth || parent->id >= commit->id){
                     result.status = StatusCode::InternalError;
                     result.details = "Invalid parent or directed cycle";
-                    return;
+                    return result;
                 }
                 if(parent->depth > maxDepth)
                     maxDepth = parent->depth;
                 std::size_t count = 0;
-                if(!children.find(parent->id,count) || !children.insert(parent->id,count + 1))
-                    throw std::bad_alloc();
+                if(!children.find(parent->id,count)){
+                    result.status = StatusCode::InternalError;
+                    result.details = "Missing parent count";
+                    return result;
+                }
+                children.insert(parent->id,count + 1);
             }
             if(parents[0] && commit->depth != maxDepth + 1){
                 result.status = StatusCode::InternalError;
                 result.details = "Incorrect commit depth";
             }
-        });
+        }
         if(result.status != StatusCode::Success)
             return result;
-        commits_.forEach([&](const CommitID& id,Commit* const& commit){
+        for(HashMap<CommitID,Commit*>::Cursor cursor = commits_.cursor(); cursor.valid(); cursor.advance()){
+            CommitID id = cursor.key();
+            Commit* commit = cursor.value();
             std::size_t count = 0;
             if(!children.find(id,count) || commit->references == 0 || commit->references != count + commit->headReferences){
                 result.status = StatusCode::InternalError;
                 result.details = "Incorrect commit reference count";
             }
-        });
+        }
         return result;
     }
     catch(...){
@@ -331,10 +342,16 @@ DiagnosticResult CommitDAG::validate() const {
 std::size_t CommitDAG::headReferenceCount() const {
     std::size_t total = 0;
 
-    commits_.forEach([&](const CommitID&,Commit* const& commit){
+    for(HashMap<CommitID,Commit*>::Cursor cursor = commits_.cursor(); cursor.valid(); cursor.advance()){
+        Commit* commit = cursor.value();
         total += commit->headReferences;
-    });
+    }
 
     return total;
 }
+// Only an empty engine may restart its ID sequence for a new fuzz run.
+void CommitDAG::resetEmptyIdentity(){
+    if(commits_.empty()) { nextCommitID_ = 1; stamp_ = 0; }
+}
+
 }

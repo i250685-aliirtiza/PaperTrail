@@ -10,6 +10,8 @@ class InvertedIndex { public: InvertedIndex(); ~InvertedIndex(); InvertedIndex(c
     PostingResult searchExact(const char* token) const;
     PostingResult searchPrefix(const char* prefix) const;
     DiagnosticResult validateIndex() const;
+    void cloneFrom(const InvertedIndex& source);
+    std::size_t postingCount() const;
 private: BPlusTree tree_;
 };
 }

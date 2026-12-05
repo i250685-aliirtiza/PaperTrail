@@ -57,6 +57,7 @@ public:
     CommonAncestorResult commonAncestor(const Commit* first,const Commit* second) const;
     DiagnosticResult validate() const;
     std::size_t headReferenceCount() const;
+    void resetEmptyIdentity();
 };
 }
 

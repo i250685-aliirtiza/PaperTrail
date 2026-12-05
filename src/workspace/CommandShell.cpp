@@ -7,6 +7,7 @@
 #include "CommandInput.hpp"
 #include <fstream>
 #include <iostream>
+#include <sstream>
 
 namespace papertrail {
 
@@ -29,7 +30,7 @@ const char* usageFor(const string& action) {
         {"star", "star <name>"}, {"unstar", "unstar <name>"}, {"props", "props <name>"},
         {"rm", "rm <name>"}, {"bin", "bin"}, {"restore", "restore <n>"}, {"emptybin", "emptybin"},
         {"as", "as <author> add|insert|edit|delete|embed ..."}, {"show", "show"},
-        {"authors", "authors"}, {"tac", "tac <name>"}, {"status", "status"},
+        {"authors", "authors"}, {"status", "status"},
         {"save", "save"}, {"discard", "discard"}, {"log", "log"}, {"view", "view <commit>"},
         {"fork", "fork <doc> <new-name>"}, {"common", "common <doc1> <doc2>"},
         {"merge", "merge <incoming> into <current>"}, {"search", "search <word> or search <prefix>*"},
@@ -168,18 +169,28 @@ string displayPath(const Workspace& workspace, FileID file) {
     return path;
 }
 
-StatusCode showSimilar(ContentServices& content, const Workspace& workspace, int limit, int threshold) {
+StatusCode showSimilar(ContentServices& content, const Workspace& workspace, VersionControl& versions, int limit, int threshold) {
     SimilarityListResult result = content.similarDocuments(limit);
     if (result.status != StatusCode::Success) {
         return result.status;
     }
     bool printed = false;
+    int rank = 0;
     for (int index = 0; index < result.pairs.size(); ++index) {
         const SimilarityResult& pair = result.pairs[index];
-        double percent = pair.score * 100;
-        if (percent >= threshold) {
-            cout << documentName(workspace, pair.first) << " / " << documentName(workspace, pair.second)
-                 << " | " << percent << "%\n";
+        if (pair.score * 100 >= threshold) {
+            if (!printed) cout << "rank A B bloom exact note\n";
+            cout << ++rank << ' ' << documentName(workspace, pair.first) << ' '
+                 << documentName(workspace, pair.second) << ' '
+                 << static_cast<int>(pair.score * 100 + 0.5) << "% "
+                 << static_cast<int>(pair.exactScore * 100 + 0.5) << '%';
+            const Document* a = workspace.getDocumentByFileID(pair.first);
+            const Document* b = workspace.getDocumentByFileID(pair.second);
+            if (a && b) {
+                CommonAncestorResult common = versions.findCommonAncestor(*a, *b);
+                if (common.status == StatusCode::Success) cout << " fork-related (LCA c" << common.commit << ')';
+            }
+            cout << '\n';
             printed = true;
         }
     }
@@ -230,7 +241,7 @@ StatusCode showBroken(const Workspace& workspace, const GraphResult& links, cons
     return StatusCode::Success;
 }
 
-StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
+StatusCode analysisCommand(ContentServices& content, const Workspace& workspace, VersionControl& versions,
                            const DynamicArray<Argument>& arguments) {
     const string& action = arguments[0].text;
     int count = arguments.size();
@@ -267,7 +278,7 @@ StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
             (count == 3 && (!readCount(arguments[2].text, threshold) || threshold > 100))) {
             return StatusCode::InvalidArgument;
         }
-        return showSimilar(content, workspace, limit, threshold);
+        return showSimilar(content, workspace, versions, limit, threshold);
     }
     if (action == "fptest" && count == 5) {
         int slots = 0;
@@ -361,13 +372,10 @@ StatusCode list(Workspace& workspace, const DynamicArray<Argument>& arguments) {
     return result.status;
 }
 
-void printLines(const Document& document, bool reverse) {
+void printLines(const Document& document) {
     int count = document.getLineCount();
     for (int index = 0; index < count; ++index) {
         int position = index + 1;
-        if (reverse) {
-            position = count - index;
-        }
         LineData line;
         if (document.getText().getByPosition(position, line)) {
             cout << position << " [" << line.author << "] " << line.text << '\n';
@@ -476,7 +484,7 @@ StatusCode edit(Workspace& workspace, VersionControl& versions, const DynamicArr
     return result.status;
 }
 
-StatusCode historyCommand(Workspace& workspace, VersionControl& versions, ConflictResolver& resolver,
+StatusCode historyCommand(Workspace& workspace, VersionControl& versions, ContentServices& content, ConflictResolver& resolver,
                           const DynamicArray<Argument>& arguments, Tick tick) {
     const string& action = arguments[0].text;
     int count = arguments.size();
@@ -565,6 +573,16 @@ StatusCode historyCommand(Workspace& workspace, VersionControl& versions, Confli
 
     MergeResult result = versions.mergeDocuments(*secondDocument, *firstDocument, resolver, tick);
     if (result.status == StatusCode::Success) {
+        for (int i = 0; i < result.notes.size(); ++i) {
+            const MissingAnchorNote& note = result.notes[i];
+            cout << "note: L" << note.line << " appended at the end because its anchor L" << note.missingAnchor << " no longer exists\n";
+        }
+        for (int i = 0; i < result.appliedLines.size(); ++i) {
+            const MergeAppliedLine& line = result.appliedLines[i];
+            BlocklistResult blocked = content.checkBlockedLine(line.text.c_str());
+            for (int j = 0; j < blocked.matchedWords.size(); ++j)
+                cout << "warning: line " << line.position << " contains blocked word \"" << blocked.matchedWords[j] << "\"\n";
+        }
         cout << "merged " << firstDocument->getName() << " into " << secondDocument->getName()
              << " as c" << result.commit << ": " << result.applied << " applied, " << result.skipped
              << " skipped, " << result.kept << " kept, " << result.noted << " noted\n";
@@ -715,7 +733,7 @@ StatusCode CommandShell::dispatch(const char* command) {
     if (action == "search" || action == "block" || action == "unblock" || action == "blocked" ||
         action == "similar" || action == "fptest" || action == "orphans" || action == "broken" ||
         action == "backlinks" || action == "related") {
-        return analysisCommand(*content_, *workspace_, arguments);
+        return analysisCommand(*content_, *workspace_, *versionControl_, arguments);
     }
     if (action == "ls") {
         return list(*workspace_, arguments);
@@ -724,7 +742,7 @@ StatusCode CommandShell::dispatch(const char* command) {
         return edit(*workspace_, *versionControl_, arguments);
     }
     if (action == "log" || action == "view" || action == "fork" || action == "common" || action == "merge") {
-        return historyCommand(*workspace_, *versionControl_, *this, arguments, tick_);
+        return historyCommand(*workspace_, *versionControl_, *content_, *this, arguments, tick_);
     }
     if (action == "exit" && count == 1) {
         requestExit();
@@ -812,7 +830,7 @@ StatusCode CommandShell::dispatch(const char* command) {
         return result.status;
     }
     if (count == 2 && (action == "open" || action == "star" || action == "unstar" ||
-                       action == "props" || action == "tac")) {
+                       action == "props")) {
         ExplorerResult found = workspace_->findDocument(arguments[1].text.c_str());
         if (found.status != StatusCode::Success) {
             return found.status;
@@ -825,10 +843,6 @@ StatusCode CommandShell::dispatch(const char* command) {
         }
         if (action == "unstar") {
             return workspace_->unstarDocument(found.file);
-        }
-        if (action == "tac") {
-            printLines(*workspace_->getDocumentByFileID(found.file), true);
-            return StatusCode::Success;
         }
         PropertiesResult props = workspace_->getProperties(found.file);
         if (props.status == StatusCode::Success) {
@@ -875,7 +889,7 @@ StatusCode CommandShell::dispatch(const char* command) {
         }
         if (action == "show") {
             if (!printExpanded(*document, content_->expandDocument(document->getFileID()))) {
-                printLines(*document, false);
+                printLines(*document);
             }
         }
         StatusResult result = versionControl_->getStatus(*document);
@@ -1143,6 +1157,17 @@ void CommandShell::requestExit() {
         setChecks("off");
     }
     exiting_ = true;
+}
+
+// Use the same script input path for generated conflict answers.
+StatusCode CommandShell::executeFuzzLine(const string& command, const string& answer) {
+    istringstream input(answer.empty() ? string() : answer + "\n");
+    ScriptInput active(script_, "<fuzzer>", input);
+    return executeLine(command.c_str());
+}
+
+void CommandShell::finishFuzz() {
+    checksEnabled_ = false;
 }
 
 StatusCode CommandShell::resetForFuzz() {

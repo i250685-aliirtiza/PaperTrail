@@ -27,7 +27,7 @@ namespace papertrail {
     }
 
     static bool addPosting(DynamicArray<Posting>& list, const Posting& p) {
-        for (size_t i = 0; i < list.size(); ++i) {
+        for (int i = 0; i < list.size(); ++i) {
             if (postingEqual(list[i], p)) {
                 return false;
             }
@@ -44,9 +44,9 @@ namespace papertrail {
     }
 
     static bool erasePosting(DynamicArray<Posting>& list, const Posting& p) {
-        for (size_t i = 0; i < list.size(); ++i) {
+        for (int i = 0; i < list.size(); ++i) {
             if (postingEqual(list[i], p)) {
-                for (size_t j = i; j + 1 < list.size(); ++j) {
+                for (int j = i; j + 1 < list.size(); ++j) {
                     list[j] = list[j + 1];
                 }
                 Posting removed{};
@@ -117,6 +117,31 @@ namespace papertrail {
                 }
             }
             delete node;
+        }
+
+        // Clone nodes without reinsertion and rebuild the leaf chain in order.
+        static Node* cloneSubtree(const Node* source, Node*& previousLeaf) {
+            if (!source) return nullptr;
+            Node* copy = new Node{};
+            copy->isLeaf = source->isLeaf;
+            copy->numKeys = source->numKeys;
+            try {
+                for (size_t i = 0; i < source->numKeys; ++i) {
+                    copy->keys[i] = source->keys[i];
+                    if (source->isLeaf) copy->postings[i] = source->postings[i];
+                }
+                if (source->isLeaf) {
+                    if (previousLeaf) previousLeaf->next = copy;
+                    previousLeaf = copy;
+                } else {
+                    for (size_t i = 0; i <= source->numKeys; ++i)
+                        copy->children[i] = cloneSubtree(source->children[i], previousLeaf);
+                }
+                return copy;
+            } catch (...) {
+                destroySubtree(copy);
+                throw;
+            }
         }
 
         static bool insertRecursive(Node* node,const string& key,const Posting& posting,string& promotedKey,Node*& newRightChild,StatusCode& status) {
@@ -421,7 +446,7 @@ namespace papertrail {
                         error = "Leaf key has an empty posting list.";
                         return false;
                     }
-                    for (size_t j = 1; j < list.size(); ++j) {
+                    for (int j = 1; j < list.size(); ++j) {
                         if (!postingLess(list[j - 1], list[j])) {
                             error = "Posting list is not strictly sorted or contains duplicates.";
                             return false;
@@ -471,6 +496,14 @@ namespace papertrail {
     void BPlusTree::clear() {
         Node::destroySubtree(root_);
         root_ = nullptr;
+    }
+
+    void BPlusTree::cloneFrom(const BPlusTree& source) {
+        if (this == &source) return;
+        Node* previous = nullptr;
+        Node* copy = Node::cloneSubtree(source.root_, previous);
+        clear();
+        root_ = copy;
     }
 
     StatusCode BPlusTree::insert(const char* token, Posting posting) {
@@ -562,7 +595,7 @@ namespace papertrail {
             if (leaf->keys[i] == key) {
                 const DynamicArray<Posting>& src = leaf->postings[i];
                 result.postings.reserve(src.size());
-                for (size_t j = 0; j < src.size(); ++j) {
+                for (int j = 0; j < src.size(); ++j) {
                     result.postings.pushBack(src[j]);
                 }
                 result.status = StatusCode::Success;
@@ -600,7 +633,7 @@ namespace papertrail {
                     return result;
                 }
                 const DynamicArray<Posting>& src = leaf->postings[i];
-                for (size_t j = 0; j < src.size(); ++j) {
+                for (int j = 0; j < src.size(); ++j) {
                     addPosting(result.postings, src[j]);
                 }
             }
@@ -609,6 +642,15 @@ namespace papertrail {
 
         result.status = result.postings.empty() ? StatusCode::NotFound : StatusCode::Success;
         return result;
+    }
+
+    size_t BPlusTree::postingCount() const {
+        const Node* leaf = root_;
+        while (leaf && !leaf->isLeaf) leaf = leaf->children[0];
+        size_t count = 0;
+        for (; leaf; leaf = leaf->next)
+            for (size_t i = 0; i < leaf->numKeys; ++i) count += leaf->postings[i].size();
+        return count;
     }
 
     DiagnosticResult BPlusTree::validate() const {

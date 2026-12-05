@@ -1,0 +1,65 @@
+mkdir course
+cd course
+new guide.txt
+open guide.txt
+as alice add "Data structures organise information."
+as alice add "Arrays store values in order."
+as alice add "Stacks remove the most recent item."
+as alice add "Queues remove the oldest item."
+as alice add "AVL trees keep heights balanced."
+as alice add "B plus trees support prefix search."
+as alice add "Graphs connect documents by links."
+as alice add "BFS explores nearby links first."
+as alice add "DFS helps detect embed cycles."
+as alice add "Bloom filters may return false positives."
+as alice add "Version control preserves edit history."
+as alice add "Team reviews make changes safer."
+show
+authors
+save
+as bob edit 10 "Bloom filters are compact probabilistic filters."
+as bob insert 11 "A filter may say probably present."
+as bob delete 4
+show
+search compact
+discard
+show
+as bob edit 10 "Bloom filters may report false positives."
+save
+search report
+log
+fork guide.txt guide_review.txt
+open guide_review.txt
+as carol edit 12 "Peer review improves the final document."
+as carol add "Merge verified changes into the main guide."
+save
+open guide.txt
+as alice add "The report explains complexity bounds."
+save
+common guide.txt guide_review.txt
+view c3
+merge guide_review.txt into guide.txt
+show
+new index.txt
+open index.txt
+as alice add "See [[guide.txt]] for the full guide."
+as alice add "Updates are recorded in version history."
+save
+related 1
+as alice embed guide.txt
+save
+show
+open guide.txt
+backlinks
+search bloom
+similar 2 80
+block unsafe
+as alice add "Unsafe material needs review."
+show
+blocked
+discard
+unblock unsafe
+check on
+check off
+fptest bloom 640 7 64
+exit

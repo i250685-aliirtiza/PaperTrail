@@ -46,12 +46,12 @@ namespace papertrail {
         output.clear();
         DynamicArray<string> lineTokens;
 
-        for (size_t lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+        for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
             StatusCode status = tokenizeLine(lines[lineIndex].c_str(), lineTokens);
             if (status != StatusCode::Success) {
                 return status;
             }
-            for (size_t tokenIndex = 0; tokenIndex < lineTokens.size(); ++tokenIndex) {
+            for (int tokenIndex = 0; tokenIndex < lineTokens.size(); ++tokenIndex) {
                 output.pushBack(lineTokens[tokenIndex]);
             }
         }
@@ -79,7 +79,7 @@ namespace papertrail {
         output.clear();
         HashMap<string, bool> seen;
 
-        for (size_t index = 0; index < input.size(); ++index) {
+        for (int index = 0; index < input.size(); ++index) {
             const string& token = input[index];
             if (!seen.contains(token)) {
                 seen.insert(token, true);

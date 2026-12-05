@@ -13,9 +13,9 @@ static const size_t HASH_COUNT = 3;
 static const unsigned char MAX_COUNTER = 15;
 
 static void sortWords(DynamicArray<string>& words) {
-    for (size_t i = 1; i < words.size(); ++i) {
+    for (int i = 1; i < words.size(); ++i) {
         string current = words[i];
-        size_t j = i;
+        int j = i;
         while (j > 0 && current < words[j - 1]) {
             words[j] = words[j - 1];
             --j;
@@ -25,7 +25,7 @@ static void sortWords(DynamicArray<string>& words) {
 }
 
 static bool containsWord(const DynamicArray<string>& list, const string& word) {
-    for (size_t index = 0; index < list.size(); ++index) {
+    for (int index = 0; index < list.size(); ++index) {
         if (list[index] == word) {
             return true;
         }
@@ -133,7 +133,7 @@ BlocklistResult Blocklist::checkLine(const char* text) const {
         return result;
     }
 
-    for (size_t index = 0; index < tokens.size(); ++index) {
+    for (int index = 0; index < tokens.size(); ++index) {
         const string& token = tokens[index];
         if (implementation_->hasZeroCounter(token)) {
             ++implementation_->avoidedLookups;
@@ -154,9 +154,10 @@ WordListResult Blocklist::getBlockedWords() const {
     WordListResult result{};
     result.words.reserve(implementation_->exactWords.size());
 
-    implementation_->exactWords.forEach([&result](const string& word, bool) {
+    for(HashMap<string, bool>::Cursor cursor = implementation_->exactWords.cursor(); cursor.valid(); cursor.advance()){
+        const string& word = cursor.key();
         result.words.pushBack(word);
-    });
+    }
 
     sortWords(result.words);
     result.status = StatusCode::Success;
@@ -179,11 +180,12 @@ DiagnosticResult Blocklist::validate() const {
     }
 
     bool allConsistent = true;
-    implementation_->exactWords.forEach([this, &allConsistent](const string& word, bool) {
+    for(HashMap<string, bool>::Cursor cursor = implementation_->exactWords.cursor(); cursor.valid(); cursor.advance()){
+        const string& word = cursor.key();
         if (implementation_->hasZeroCounter(word)) {
             allConsistent = false;
         }
-    });
+    }
 
     if (!allConsistent) {
         diag.status = StatusCode::InternalError;

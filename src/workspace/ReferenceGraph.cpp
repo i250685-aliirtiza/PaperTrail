@@ -73,7 +73,7 @@ DynamicArray<string> targets(const string& text, bool embeds) {
         if (text.find(closing, start) == string::npos) break;
         int stop = static_cast<int>(text.find(closing, start));
         string name = text.substr(start, stop - start);
-        if (validName(name) || (!embeds && validPath(name))) {
+        if (validName(name) || validPath(name)) {
             result.pushBack(name);
             position = stop + static_cast<int>(closing.size());
         } else {
@@ -305,6 +305,41 @@ GraphResult Graph::broken() const {
         }
     }
     return result;
+}
+
+// Compare live references and resolved edges independently of insertion order.
+bool Graph::matchesLive(const Graph& expected) const {
+    int actualCount = 0, expectedCount = 0;
+    for (int i = 0; i < expected.vertices_.size(); ++i) if (expected.vertices_[i].live) ++expectedCount;
+    for (int i = 0; i < vertices_.size(); ++i) {
+        const Vertex& a = vertices_[i];
+        if (!a.live) continue;
+        ++actualCount;
+        int slot = expected.lookup(a.file);
+        if (!expected.isLive(slot)) return false;
+        const Vertex& b = expected.vertices_[slot];
+        if (a.path != b.path || a.folder != b.folder || a.references.size() != b.references.size() ||
+            a.outgoing.size() != b.outgoing.size() || a.incoming.size() != b.incoming.size() || a.lines.size() != b.lines.size()) return false;
+        for (int r = 0; r < a.references.size(); ++r) {
+            bool found = false;
+            for (int j = 0; j < b.references.size(); ++j)
+                if (a.references[r].name == b.references[j].name && a.references[r].count == b.references[j].count) found = true;
+            if (!found) return false;
+        }
+        for (int j = 0; j < a.lines.size(); ++j)
+            if (a.lines[j].id != b.lines[j].id || a.lines[j].text != b.lines[j].text || a.lines[j].author != b.lines[j].author) return false;
+        for (int j = 0; j < a.outgoing.size(); ++j) {
+            int neighbor = expected.lookup(vertices_[a.outgoing[j].neighbor].file);
+            int edge = edgeIndex(b.outgoing, neighbor);
+            if (edge < 0 || b.outgoing[edge].count != a.outgoing[j].count) return false;
+        }
+        for (int j = 0; j < a.incoming.size(); ++j) {
+            int neighbor = expected.lookup(vertices_[a.incoming[j].neighbor].file);
+            int edge = edgeIndex(b.incoming, neighbor);
+            if (edge < 0 || b.incoming[edge].count != a.incoming[j].count) return false;
+        }
+    }
+    return actualCount == expectedCount;
 }
 
 DiagnosticResult Graph::validate() const {

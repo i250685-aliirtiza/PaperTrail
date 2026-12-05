@@ -9,6 +9,7 @@ class Document;
 class Workspace;
 class ContentServices;
 class ConflictResolver;
+class PreparedContentUpdate;
 
 class VersionControl {
 private:
@@ -24,6 +25,7 @@ private:
 
     VersionState* stateFor(const Document& document) const;
     void clearStates();
+    void rollbackFork(Workspace& workspace,FileID destination,VersionState* forkState,Commit* sourceHead,bool inserted,bool acquired,PreparedContentUpdate*& contentUpdate);
 public:
     VersionControl();
     ~VersionControl();
@@ -43,6 +45,7 @@ public:
     LogResult getLog(const Document& document) const;
     ViewResult viewCommit(const Document& document,CommitID commit) const;
     CommitID getHead(const Document& document) const;
+    bool headMayContain(const Document& document,const char* token) const;
     StatusResult getStatus(const Document& document) const;
     ForkResult forkDocument(Document& source,Workspace& workspace,const char* newName,Tick tick);
     CommonAncestorResult findCommonAncestor(const Document& first,const Document& second) const;

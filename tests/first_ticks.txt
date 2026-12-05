@@ -1,0 +1,5 @@
+new notes.txt
+open notes.txt
+as alice add "Hi."
+save
+save

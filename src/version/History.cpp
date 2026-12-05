@@ -75,7 +75,7 @@ ViewResult History::viewCommit(const Commit* head,CommitID commit,OrderStatistic
                 }
             }
         }
-        for(std::size_t i = 1; i <= reconstructed.lineCount(); i++){
+        for(int i = 1; i <= reconstructed.lineCount(); i++){
             LineData line;
             if(!reconstructed.getByPosition(i,line)){
                 result.lines.clear();

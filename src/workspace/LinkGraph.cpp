@@ -24,30 +24,54 @@ LinkGraph::LinkGraph() : graph_(new Graph) {}
 LinkGraph::~LinkGraph() { delete graph_; }
 
 StatusCode LinkGraph::onDocumentCreated(FileID file) {
-    return update(*graph_, [file](Graph& graph) { return graph.create(file); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.create(file);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 StatusCode LinkGraph::setDocumentPath(FileID file, const char* path) {
-    return update(*graph_, [file, path](Graph& graph) { return graph.setPath(file, path); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setPath(file, path);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 StatusCode LinkGraph::onDocumentBinned(FileID file, bool binned) {
-    return update(*graph_, [file, binned](Graph& graph) { return graph.setBinned(file, binned); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setBinned(file, binned);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 StatusCode LinkGraph::onDocumentDeleted(FileID file) {
-    return update(*graph_, [file](Graph& graph) { return graph.erase(file); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.erase(file);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 StatusCode LinkGraph::synchronizeSavedLinks(FileID source, const char* folder, const char* text) {
     if (text == nullptr) return StatusCode::InvalidArgument;
     DynamicArray<LineData> lines;
     lines.pushBack({0, text, ""});
-    return update(*graph_, [&](Graph& graph) { return graph.setText(source, folder, lines, false); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setText(source, folder, lines, false);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 StatusCode LinkGraph::synchronizeSavedLinks(FileID source, const DynamicArray<LineData>& lines) {
-    return update(*graph_, [&](Graph& graph) { return graph.setText(source, nullptr, lines, false); });
+    Graph candidate;
+    candidate.copyFrom(*graph_);
+    StatusCode status = candidate.setText(source, nullptr, lines, false);
+    if (status == StatusCode::Success) graph_->swapWith(candidate);
+    return status;
 }
 
 GraphResult LinkGraph::outgoing(FileID source) const {
@@ -131,6 +155,7 @@ GraphResult LinkGraph::orphans() const {
 }
 
 DiagnosticResult LinkGraph::validate() const { return graph_->validate(); }
+bool LinkGraph::matchesLive(const LinkGraph& expected) const { return graph_->matchesLive(*expected.graph_); }
 void LinkGraph::cloneFrom(const LinkGraph& source) { graph_->copyFrom(*source.graph_); }
 void LinkGraph::swapWith(LinkGraph& other) { graph_->swapWith(*other.graph_); }
 

@@ -39,14 +39,12 @@ StatusCode runPaperTrail(const char* script) {
     }
 
     StatusCode released = workspace.releaseDocumentHistories();
-    std::cerr << "LIVE_AFTER_SHELL " << MemoryTracker::liveAllocations() << "\\n";
     if (released != StatusCode::Success) {
         cerr << "error: could not release document history\n";
         if (status == StatusCode::Success) {
             status = released;
         }
     }
-    std::cerr << "LIVE_BEFORE_RUN_RETURN " << MemoryTracker::liveAllocations() << "\\n";
     return status;
 }
 

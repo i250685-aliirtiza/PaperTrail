@@ -28,6 +28,7 @@ public:
     ExpandResult expandWorking(FileID file, const DynamicArray<LineData>& lines) const;
     GraphResult broken() const;
     DiagnosticResult validate() const;
+    bool matchesLive(const EmbedGraph& expected) const;
 
     void cloneFrom(const EmbedGraph& source);
     void swapWith(EmbedGraph& other);

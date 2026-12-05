@@ -1,5 +1,6 @@
 #include "../../include/search/Similarity.hpp"
 #include "../../include/search/Tokenizer.hpp"
+#include "../../include/search/BloomFilter.hpp"
 #include "../../include/search/MinHeap.hpp"
 #include "../../include/shared/HashMap.hpp"
 #include "../../include/shared/DynamicArray.hpp"
@@ -12,9 +13,11 @@ using namespace std;
 
 namespace papertrail {
 
-    struct DocumentTokenSet {
-        FileID id{ 0 };
-        DynamicArray<string> tokens;
+    struct DocumentShingles {
+        FileID id{0};
+        DynamicArray<string> shingles;
+        HashMap<string, bool> exact;
+        BloomFilter bloom{0, 7};
     };
 
     struct SimilarityMinCompare {
@@ -29,190 +32,96 @@ namespace papertrail {
         }
     };
 
-    static StatusCode extractDocumentUniqueTokens(const Document* doc, DynamicArray<string>& outTokens) {
-        outTokens.clear();
-        if (doc == nullptr || doc->isBinned()) {
-            return StatusCode::NotFound;
+    // Collect distinct three-token shingles across line boundaries.
+    static StatusCode extractShingles(const Document* doc, DocumentShingles& entry) {
+        if (!doc || doc->isBinned()) return StatusCode::NotFound;
+        entry.id = doc->getFileID();
+        DynamicArray<string> lines, tokens;
+        for (int pos = 1; pos <= doc->getLineCount(); ++pos) {
+            LineData line;
+            if (!doc->getText().getByPosition(pos, line)) return StatusCode::InternalError;
+            lines.pushBack(line.text);
         }
-
-        const OrderStatisticAVL& tree = doc->getText();
-        size_t count = tree.lineCount();
-
-        DynamicArray<string> lines;
-        lines.reserve(count);
-
-        for (size_t pos = 1; pos <= count; ++pos) {
-            LineData lineData{};
-            if (tree.getByPosition(pos, lineData)) {
-                lines.pushBack(lineData.text);
-            }
+        StatusCode status = Tokenizer::tokenizeDocument(lines, tokens);
+        if (status != StatusCode::Success) return status;
+        for (int i = 0; i + 2 < tokens.size(); ++i) {
+            string shingle = tokens[i] + " " + tokens[i + 1] + " " + tokens[i + 2];
+            if (entry.exact.insert(shingle, true)) entry.shingles.pushBack(shingle);
         }
-
-        DynamicArray<string> rawTokens;
-        StatusCode status = Tokenizer::tokenizeDocument(lines, rawTokens);
-        if (status != StatusCode::Success) {
-            return status;
-        }
-
-        return Tokenizer::uniqueTokens(rawTokens, outTokens);
+        entry.bloom = BloomFilter(static_cast<size_t>(entry.shingles.size()) * 10, 7);
+        for (int i = 0; i < entry.shingles.size(); ++i)
+            entry.bloom.add(entry.shingles[i].c_str());
+        return StatusCode::Success;
     }
 
-    static double computeJaccardFromSets(
-        const DynamicArray<string>& tokensA,
-        const HashMap<string, bool>& setA,
-        const DynamicArray<string>& tokensB
-    ) {
-        if (tokensA.empty() || tokensB.empty()) {
-            return 0.0;
+    // Count the fraction of A's distinct shingles found in B.
+    static double containment(const DocumentShingles& a, const DocumentShingles& b, bool exact) {
+        if (a.shingles.empty() || b.shingles.empty()) return 0.0;
+        size_t matches = 0;
+        for (int i = 0; i < a.shingles.size(); ++i) {
+            const string& shingle = a.shingles[i];
+            if (exact ? b.exact.contains(shingle) : b.bloom.possiblyContains(shingle.c_str())) ++matches;
         }
+        return static_cast<double>(matches) / a.shingles.size();
+    }
 
-        size_t intersection = 0;
-        for (size_t index = 0; index < tokensB.size(); ++index) {
-            if (setA.contains(tokensB[index])) {
-                ++intersection;
-            }
-        }
-
-        if (intersection == 0) {
-            return 0.0;
-        }
-
-        size_t unionCount = tokensA.size() + tokensB.size() - intersection;
-        return static_cast<double>(intersection) / static_cast<double>(unionCount);
+    static double pairScore(const DocumentShingles& a, const DocumentShingles& b, bool exact) {
+        double ab = containment(a, b, exact);
+        double ba = containment(b, a, exact);
+        return ab > ba ? ab : ba;
     }
 
     Similarity::Similarity(const Workspace& workspace) : workspace_(&workspace) {}
 
     double Similarity::compare(FileID first, FileID second) const {
-        if (workspace_ == nullptr || first == 0 || second == 0) {
-            return 0.0;
-        }
-
-        const Document* docFirst = workspace_->getDocumentByFileID(first);
-        const Document* docSecond = workspace_->getDocumentByFileID(second);
-        if (docFirst == nullptr || docSecond == nullptr || docFirst->isBinned() || docSecond->isBinned()) {
-            return 0.0;
-        }
-
-        if (first == second) {
-            return 1.0;
-        }
-
-        DynamicArray<string> tokensFirst;
-        DynamicArray<string> tokensSecond;
-        if (extractDocumentUniqueTokens(docFirst, tokensFirst) != StatusCode::Success ||
-            extractDocumentUniqueTokens(docSecond, tokensSecond) != StatusCode::Success) {
-            return 0.0;
-        }
-
-        if (tokensFirst.empty() || tokensSecond.empty()) {
-            return 0.0;
-        }
-
-        // Hash the smaller token list so fewer entries are inserted into HashMap
-        const DynamicArray<string>* smaller = &tokensFirst;
-        const DynamicArray<string>* larger = &tokensSecond;
-        if (tokensSecond.size() < tokensFirst.size()) {
-            smaller = &tokensSecond;
-            larger = &tokensFirst;
-        }
-
-        HashMap<string, bool> lookupSet;
-        for (size_t index = 0; index < smaller->size(); ++index) {
-            lookupSet.insert((*smaller)[index], true);
-        }
-
-        return computeJaccardFromSets(*smaller, lookupSet, *larger);
+        if (!workspace_) return 0.0;
+        DocumentShingles a, b;
+        if (extractShingles(workspace_->getDocumentByFileID(first), a) != StatusCode::Success ||
+            extractShingles(workspace_->getDocumentByFileID(second), b) != StatusCode::Success) return 0.0;
+        return pairScore(a, b, false);
     }
 
-    SimilarityListResult Similarity::findSimilarPairs(std::size_t limit) const {
+    SimilarityListResult Similarity::findSimilarPairs(size_t limit) const {
         SimilarityListResult result{};
-        result.status = StatusCode::Success;
-
-        if (workspace_ == nullptr) {
-            result.status = StatusCode::InternalError;
-            return result;
-        }
-        if (limit == 0) {
-            return result;
-        }
-
+        if (!workspace_) { result.status = StatusCode::InternalError; return result; }
+        if (limit == 0) return result;
         DynamicArray<Document*> liveDocs;
-        StatusCode status = workspace_->enumerateLiveDocuments(liveDocs);
-        if (status != StatusCode::Success) {
-            result.status = status;
-            return result;
+        result.status = workspace_->enumerateLiveDocuments(liveDocs);
+        if (result.status != StatusCode::Success) return result;
+        // The workspace limit is 50 documents. Sort pointers by FileID for stable ties.
+        for (int i = 1; i < liveDocs.size(); ++i) {
+            Document* item = liveDocs[i];
+            int j = i;
+            while (j > 0 && liveDocs[j-1]->getFileID() > item->getFileID()) {
+                liveDocs[j] = liveDocs[j-1]; --j;
+            }
+            liveDocs[j] = item;
         }
-
-        DynamicArray<DocumentTokenSet> docSets;
-        docSets.reserve(liveDocs.size());
-
-        for (size_t index = 0; index < liveDocs.size(); ++index) {
-            const Document* doc = liveDocs[index];
-            if (doc == nullptr || doc->isBinned()) {
-                continue;
-            }
-
-            DocumentTokenSet entry;
-            entry.id = doc->getFileID();
-            status = extractDocumentUniqueTokens(doc, entry.tokens);
-            if (status != StatusCode::Success) {
-                result.status = status;
-                return result;
-            }
-            docSets.pushBack(entry);
+        DocumentShingles entries[50];
+        int count = 0;
+        for (int i = 0; i < liveDocs.size(); ++i) {
+            result.status = extractShingles(liveDocs[i], entries[count]);
+            if (result.status != StatusCode::Success) return result;
+            ++count;
         }
-
-        MinHeap<SimilarityResult, SimilarityMinCompare> topHeap(limit);
-
-        for (size_t i = 0; i < docSets.size(); ++i) {
-            if (docSets[i].tokens.empty()) {
-                continue;
-            }
-
-            HashMap<string, bool> setI;
-            for (size_t t = 0; t < docSets[i].tokens.size(); ++t) {
-                setI.insert(docSets[i].tokens[t], true);
-            }
-
-            for (size_t j = i + 1; j < docSets.size(); ++j) {
-                if (docSets[j].tokens.empty()) {
-                    continue;
-                }
-
-                double score = computeJaccardFromSets(docSets[i].tokens, setI, docSets[j].tokens);
-                if (score <= 0.0) {
-                    continue;
-                }
-
+        if (limit > 1225) limit = 1225;
+        MinHeap<SimilarityResult, SimilarityMinCompare> heap(limit);
+        for (int i = 0; i < count; ++i) {
+            if (entries[i].shingles.empty()) continue;
+            for (int j = i + 1; j < count; ++j) {
+                if (entries[j].shingles.empty()) continue;
                 SimilarityResult candidate{};
-                if (docSets[i].id < docSets[j].id) {
-                    candidate.first = docSets[i].id;
-                    candidate.second = docSets[j].id;
-                }
-                else {
-                    candidate.first = docSets[j].id;
-                    candidate.second = docSets[i].id;
-                }
-                candidate.score = score;
-
-                topHeap.offer(candidate, SimilarityMinCompare{});
+                candidate.first = entries[i].id;
+                candidate.second = entries[j].id;
+                candidate.score = pairScore(entries[i], entries[j], false);
+                candidate.exactScore = pairScore(entries[i], entries[j], true);
+                heap.offer(candidate, SimilarityMinCompare{});
             }
         }
-
         DynamicArray<SimilarityResult> ascending;
-        ascending.reserve(topHeap.size());
-        SimilarityResult popped{};
-        while (topHeap.removeMinimum(popped)) {
-            ascending.pushBack(popped);
-        }
-
-        result.pairs.reserve(ascending.size());
-        for (size_t index = ascending.size(); index > 0; --index) {
-            result.pairs.pushBack(ascending[index - 1]);
-        }
-
+        SimilarityResult item;
+        while (heap.removeMinimum(item)) ascending.pushBack(item);
+        for (int i = ascending.size(); i > 0; --i) result.pairs.pushBack(ascending[i-1]);
         return result;
     }
-
-} 
+}

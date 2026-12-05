@@ -87,6 +87,11 @@ StatusCode prepareContent(ContentServices* content,FileID file,const OrderStatis
         return status;
     return content->prepareSavedChanges(file,candidate,operations,prepared);
 }
+// Release both prepared objects if save or merge cannot be published.
+void cancelPreparedUpdate(ContentServices* content,CommitDAG& dag,PreparedContentUpdate*& contentUpdate,Commit* prepared){
+    if(content && contentUpdate) content->cancelPrepared(contentUpdate);
+    if(prepared) dag.discardPreparedCommit(prepared);
+}
 }
 
 VersionControl::VersionControl() = default;
@@ -103,12 +108,13 @@ VersionControl::VersionState* VersionControl::stateFor(const Document& document)
 }
 
 void VersionControl::clearStates(){
-    states_.forEach([&](const FileID&,VersionState* const& state){
+    for(HashMap<FileID,VersionState*>::Cursor cursor = states_.cursor(); cursor.valid(); cursor.advance()){
+        VersionState* state = cursor.value();
         if(state){
             dag_.releaseHead(state->head);
             delete state;
         }
-    });
+    }
     states_.clear();
 }
 
@@ -166,7 +172,7 @@ EditResult VersionControl::insertLine(Document& document,std::size_t position,co
     if(!validAuthor(author)){ result.status = StatusCode::InvalidAuthor; return result; }
     result.status = validateText(text);
     if(result.status != StatusCode::Success) return result;
-    if(position == 0 || position > document.getLineCount() + 1){ result.status = StatusCode::InvalidPosition; return result; }
+    if(position == 0 || position > static_cast<std::size_t>(document.getLineCount() + 1)){ result.status = StatusCode::InvalidPosition; return result; }
     if(document.getLineCount() >= 5000 || nextLineID_ == 0){ result.status = StatusCode::CapacityExceeded; return result; }
     try {
         LineID anchor = 0;
@@ -199,7 +205,7 @@ EditResult VersionControl::editLine(Document& document,std::size_t position,cons
     if(!validAuthor(author)){ result.status = StatusCode::InvalidAuthor; return result; }
     result.status = validateText(text);
     if(result.status != StatusCode::Success) return result;
-    if(position == 0 || position > document.getLineCount()){ result.status = StatusCode::InvalidPosition; return result; }
+    if(position == 0 || position > static_cast<std::size_t>(document.getLineCount())){ result.status = StatusCode::InvalidPosition; return result; }
     try {
         LineData oldLine;
         if(!document.getText().getByPosition(position,oldLine)){ result.status = StatusCode::InternalError; return result; }
@@ -224,7 +230,7 @@ EditResult VersionControl::deleteLine(Document& document,std::size_t position,co
     VersionState* state = stateFor(document);
     if(!state || document.isBinned()){ result.status = StatusCode::NotFound; return result; }
     if(!validAuthor(author)){ result.status = StatusCode::InvalidAuthor; return result; }
-    if(position == 0 || position > document.getLineCount()){ result.status = StatusCode::InvalidPosition; return result; }
+    if(position == 0 || position > static_cast<std::size_t>(document.getLineCount())){ result.status = StatusCode::InvalidPosition; return result; }
     try {
         LineData oldLine;
         LineID previous{};
@@ -249,7 +255,6 @@ EditResult VersionControl::embedLine(Document& document,const char* author,const
     try {
         ExplorerResult target = workspace_->findDocument(targetName);
         if(target.status != StatusCode::Success){ result.status = target.status; return result; }
-        if(target.file == document.getFileID()){ result.status = StatusCode::EmbedCycle; return result; }
         result.status = content_->wouldCreateEmbedCycle(document.getFileID(),target.file);
         if(result.status != StatusCode::Success) return result;
         std::string text = "{{embed:";
@@ -267,10 +272,6 @@ SaveResult VersionControl::save(Document& document,Tick tick){
     if(state->staging.empty()){ result.status = StatusCode::NoOp; return result; }
     Commit* prepared = nullptr;
     PreparedContentUpdate* contentUpdate = nullptr;
-    auto cancel = [&](){
-        if(content_ && contentUpdate) content_->cancelPrepared(contentUpdate);
-        if(prepared) dag_.discardPreparedCommit(prepared);
-    };
     try {
         RingQueue<Operation> operations;
         result.status = copyStaging(state->staging,operations);
@@ -278,9 +279,9 @@ SaveResult VersionControl::save(Document& document,Tick tick){
         prepared = dag_.prepareNormalCommit(state->head,operations,tick);
         if(!prepared){ result.status = StatusCode::CapacityExceeded; return result; }
         result.status = prepareContent(content_,document.getFileID(),document.getText(),operations,contentUpdate);
-        if(result.status != StatusCode::Success){ cancel(); return result; }
+        if(result.status != StatusCode::Success){ cancelPreparedUpdate(content_,dag_,contentUpdate,prepared); return result; }
         result.status = dag_.registerPreparedCommit(prepared);
-        if(result.status != StatusCode::Success){ cancel(); return result; }
+        if(result.status != StatusCode::Success){ cancelPreparedUpdate(content_,dag_,contentUpdate,prepared); return result; }
         // All fallible preparation is complete. The remaining publication is no-allocation.
         Commit* oldHead = state->head;
         dag_.acquireHead(prepared);
@@ -295,7 +296,7 @@ SaveResult VersionControl::save(Document& document,Tick tick){
         result.status = StatusCode::Success;
         return result;
     }
-    catch(...){ cancel(); result.status = StatusCode::CapacityExceeded; return result; }
+    catch(...){ cancelPreparedUpdate(content_,dag_,contentUpdate,prepared); result.status = StatusCode::CapacityExceeded; return result; }
 }
 
 DiscardResult VersionControl::discard(Document& document){
@@ -346,6 +347,11 @@ CommitID VersionControl::getHead(const Document& document) const {
     return state && state->head ? state->head->id : 0;
 }
 
+bool VersionControl::headMayContain(const Document& document,const char* token) const {
+    VersionState* state = stateFor(document);
+    return state && state->head && state->head->bloom.possiblyContains(token);
+}
+
 StatusResult VersionControl::getStatus(const Document& document) const {
     StatusResult result;
     VersionState* state = stateFor(document);
@@ -359,7 +365,7 @@ StatusResult VersionControl::getStatus(const Document& document) const {
             GraphResult in = content_->backlinks(document.getFileID());
             if(out.status != StatusCode::Success){ result.status = out.status; return result; }
             if(in.status != StatusCode::Success){ result.status = in.status; return result; }
-            for(std::size_t i = 0; i < out.records.size(); i++)
+            for(int i = 0; i < out.records.size(); i++)
                 if(out.records[i].resolved) result.linksOut++;
             result.backlinks = in.records.size();
             for(std::size_t i = 1; i <= result.lines; i++){
@@ -388,38 +394,40 @@ ForkResult VersionControl::forkDocument(Document& source,Workspace& workspace,co
     bool inserted = false;
     bool acquired = false;
     PreparedContentUpdate* contentUpdate = nullptr;
-    auto rollback = [&](){
-        if(contentUpdate) content_->cancelPrepared(contentUpdate);
-        if(inserted) states_.erase(destination);
-        if(acquired) dag_.releaseHead(sourceState->head);
-        delete forkState;
-        if(destination) workspace.rollbackForkDestination(destination);
-    };
     try {
         ExplorerResult creation = workspace.createForkDestination(source.getFileID(),newName,tick);
         if(creation.status != StatusCode::Success){ result.status = creation.status; return result; }
         destination = creation.file;
         Document* document = workspace.getDocumentByFileID(destination);
-        if(!document || states_.contains(destination)){ result.status = StatusCode::InternalError; rollback(); return result; }
+        if(!document || states_.contains(destination)){ result.status = StatusCode::InternalError; rollbackFork(workspace,destination,forkState,sourceState->head,inserted,acquired,contentUpdate); return result; }
         result.status = document->getText().cloneFrom(source.getText());
-        if(result.status != StatusCode::Success){ rollback(); return result; }
+        if(result.status != StatusCode::Success){ rollbackFork(workspace,destination,forkState,sourceState->head,inserted,acquired,contentUpdate); return result; }
         forkState = new VersionState;
         forkState->head = sourceState->head;
-        if(!states_.insert(destination,forkState)){ result.status = StatusCode::CapacityExceeded; rollback(); return result; }
+        if(!states_.insert(destination,forkState)){ result.status = StatusCode::CapacityExceeded; rollbackFork(workspace,destination,forkState,sourceState->head,inserted,acquired,contentUpdate); return result; }
         inserted = true;
         dag_.acquireHead(sourceState->head);
         acquired = true;
         DynamicArray<FileID> affected;
         affected.pushBack(destination);
         result.status = content_->prepareLifecycle(ContentLifecycleKind::Forked,affected,source.getFileID(),destination,contentUpdate);
-        if(result.status != StatusCode::Success){ rollback(); return result; }
+        if(result.status != StatusCode::Success){ rollbackFork(workspace,destination,forkState,sourceState->head,inserted,acquired,contentUpdate); return result; }
         content_->publishPrepared(contentUpdate);
         result.file = destination;
         result.inheritedHead = sourceState->head->id;
         result.status = StatusCode::Success;
         return result;
     }
-    catch(...){ rollback(); result.status = StatusCode::CapacityExceeded; return result; }
+    catch(...){ rollbackFork(workspace,destination,forkState,sourceState->head,inserted,acquired,contentUpdate); result.status = StatusCode::CapacityExceeded; return result; }
+}
+
+// Undo only the fork steps that completed before the failure.
+void VersionControl::rollbackFork(Workspace& workspace,FileID destination,VersionState* forkState,Commit* sourceHead,bool inserted,bool acquired,PreparedContentUpdate*& contentUpdate){
+    if(contentUpdate) content_->cancelPrepared(contentUpdate);
+    if(inserted) states_.erase(destination);
+    if(acquired) dag_.releaseHead(sourceHead);
+    delete forkState;
+    if(destination) workspace.rollbackForkDestination(destination);
 }
 
 CommonAncestorResult VersionControl::findCommonAncestor(const Document& first,const Document& second) const {
@@ -442,10 +450,6 @@ MergeResult VersionControl::mergeDocuments(Document& target,const Document& inco
     if(!targetState->staging.empty() || !incomingState->staging.empty()){ result.status = StatusCode::StagedChanges; return result; }
     Commit* prepared = nullptr;
     PreparedContentUpdate* contentUpdate = nullptr;
-    auto cancel = [&](){
-        if(content_ && contentUpdate) content_->cancelPrepared(contentUpdate);
-        if(prepared) dag_.discardPreparedCommit(prepared);
-    };
     try {
         CommonAncestorResult common = dag_.commonAncestor(targetState->head,incomingState->head);
         if(common.status != StatusCode::Success){ result.status = common.status; return result; }
@@ -458,9 +462,9 @@ MergeResult VersionControl::mergeDocuments(Document& target,const Document& inco
         prepared = dag_.prepareMergeCommit(targetState->head,incomingState->head,applied,tick);
         if(!prepared){ result = MergeResult{}; result.status = StatusCode::CapacityExceeded; return result; }
         result.status = prepareContent(content_,target.getFileID(),candidate,applied,contentUpdate);
-        if(result.status != StatusCode::Success){ StatusCode status = result.status; cancel(); result = MergeResult{}; result.status = status; return result; }
+        if(result.status != StatusCode::Success){ StatusCode status = result.status; cancelPreparedUpdate(content_,dag_,contentUpdate,prepared); result = MergeResult{}; result.status = status; return result; }
         result.status = dag_.registerPreparedCommit(prepared);
-        if(result.status != StatusCode::Success){ StatusCode status = result.status; cancel(); result = MergeResult{}; result.status = status; return result; }
+        if(result.status != StatusCode::Success){ StatusCode status = result.status; cancelPreparedUpdate(content_,dag_,contentUpdate,prepared); result = MergeResult{}; result.status = status; return result; }
         Commit* oldHead = targetState->head;
         dag_.acquireHead(prepared);
         targetState->head = prepared;
@@ -472,7 +476,7 @@ MergeResult VersionControl::mergeDocuments(Document& target,const Document& inco
         prepared = nullptr;
         result.status = StatusCode::Success;
     }
-    catch(...){ cancel(); result = MergeResult{}; result.status = StatusCode::CapacityExceeded; }
+    catch(...){ cancelPreparedUpdate(content_,dag_,contentUpdate,prepared); result = MergeResult{}; result.status = StatusCode::CapacityExceeded; }
     return result;
 }
 
@@ -486,23 +490,30 @@ DiagnosticResult VersionControl::validateHistory() const {
             return result;
         }
         HashMap<CommitID,std::size_t> heads;
-        states_.forEach([&](const FileID&,VersionState* const& state){
+        for(HashMap<FileID,VersionState*>::Cursor cursor = states_.cursor(); cursor.valid(); cursor.advance()){
+            VersionState* state = cursor.value();
             if(!state || !state->head || dag_.lookup(state->head->id) != state->head){
                 result.status = StatusCode::InternalError;
                 result.details = "Invalid document HEAD";
-                return;
+                continue;
             }
+            const Document* doc = workspace_ ? workspace_->getDocumentByFileID(cursor.key()) : nullptr;
+            if(!doc) return {StatusCode::InternalError,"Missing document for version state"};
+            DiagnosticResult avl = doc->getText().validateInvariants();
+            if(avl.status != StatusCode::Success) return avl;
             std::size_t count = 0;
             heads.find(state->head->id,count);
-            if(!heads.insert(state->head->id,count + 1)) throw std::bad_alloc();
-        });
-        heads.forEach([&](const CommitID& id,const std::size_t& count){
+            heads.insert(state->head->id,count + 1);
+        }
+        for(HashMap<CommitID,std::size_t>::Cursor cursor = heads.cursor(); cursor.valid(); cursor.advance()){
+            CommitID id = cursor.key();
+            std::size_t count = cursor.value();
             Commit* commit = dag_.lookup(id);
             if(!commit || commit->headReferences != count){
                 result.status = StatusCode::InternalError;
                 result.details = "HEAD reference count mismatch";
             }
-        });
+        }
         return result;
     }
     catch(...){ result.status = StatusCode::CapacityExceeded; result.details = "History validation failed"; return result; }
@@ -510,7 +521,9 @@ DiagnosticResult VersionControl::validateHistory() const {
 
 StatusCode VersionControl::resetForFuzz(){
     clearStates();
-    // Keep the identity generators monotonic throughout this object's lifetime.
+    // Fuzz starts a new logical engine, matching a replay in a fresh process.
+    dag_.resetEmptyIdentity();
+    nextLineID_ = 1;
     return StatusCode::Success;
 }
 }

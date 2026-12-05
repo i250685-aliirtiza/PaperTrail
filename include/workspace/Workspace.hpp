@@ -20,5 +20,6 @@ class Workspace { public:
     StatusCode enumerateLiveDocuments(DynamicArray<Document*>& output) const;
     Document* getDocumentByFileID(FileID file); const Document* getDocumentByFileID(FileID file) const;
     StatusCode resetForFuzz();
+    bool headMayContain(FileID file,const char* token) const;
 private: struct Impl; Impl* implementation_{}; /* Owns FileID, FolderID, BinID counters, Document objects and FolderTree. */ VersionControl* versionControl_{}; ContentServices* content_{};
 }; }

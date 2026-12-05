@@ -1,3 +1,0 @@
-new demo.txt
-open demo.txt
-exit
