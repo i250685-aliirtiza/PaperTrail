@@ -39,6 +39,8 @@ private:
     bool attachSubtree(Node* node, Node* parent, const std::string& path);
     BinItem** findBinItem(BinID bin);
     std::string documentPath(FileID file) const;
+    BinResult restoreBinItem(BinID bin, const char* destination, const char* name,
+                             DynamicArray<std::string>* previewPaths);
 
     Node* root_ = nullptr;
     HashMap<std::string, Node*> pathLookup_;

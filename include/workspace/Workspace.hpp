@@ -10,6 +10,7 @@ class Workspace { public:
     ExplorerResult createDocument(const char* parent,const char* name,Tick tick);
     StatusCode createFolder(const char* parent,const char* name);
     ExplorerResult findDocument(const char* path) const;
+    std::string getDocumentPath(FileID file) const;
     StatusCode openDocument(FileID file); Document* getCurrentDocument(); const Document* getCurrentDocument() const;
     StatusCode changeDirectory(const char* path); FolderID getCurrentDirectory() const; std::string getCurrentPath() const;
     ExplorerListResult listDirectory(const char* path,SortKey key=SortKey::Name,SortDirection direction=SortDirection::Ascending) const;

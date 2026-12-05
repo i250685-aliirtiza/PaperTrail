@@ -272,6 +272,10 @@ ExplorerResult Workspace::findDocument(const char* path) const {
     return {StatusCode::Success, result.file};
 }
 
+string Workspace::getDocumentPath(FileID file) const {
+    return implementation_->folders.documentPath(file);
+}
+
 StatusCode Workspace::openDocument(FileID file) {
     const Document* document = getDocumentByFileID(file);
     if (document == nullptr || document->isBinned()) {
@@ -398,18 +402,6 @@ BinResult Workspace::moveToBin(const char* path) {
         result.status = StatusCode::InvalidArgument;
         return result;
     }
-    if (found.type == EntryType::Document) {
-        const Document* document = getDocumentByFileID(found.file);
-        if (document == nullptr) {
-            result.status = StatusCode::InternalError;
-            return result;
-        }
-        if (versionControl_->hasStagedChanges(*document)) {
-            result.status = StatusCode::StagedChanges;
-            return result;
-        }
-    }
-
     struct PendingBin {
         Impl::Recycled* item;
         DynamicArray<Impl::Recycled*>& bin;
@@ -430,6 +422,17 @@ BinResult Workspace::moveToBin(const char* path) {
     result.status = data.folders.enumerateDocumentsInSubtree(found.resolvedPath.c_str(), item.documents);
     if (result.status != StatusCode::Success) {
         return result;
+    }
+    for (int index = 0; index < item.documents.size(); ++index) {
+        const Document* document = getDocumentByFileID(item.documents[index]);
+        if (document == nullptr) {
+            result.status = StatusCode::InternalError;
+            return result;
+        }
+        if (versionControl_->hasStagedChanges(*document)) {
+            result.status = StatusCode::StagedChanges;
+            return result;
+        }
     }
     item.entry.bin = data.nextBin;
     item.entry.type = found.type;
@@ -497,12 +500,21 @@ BinResult Workspace::restoreFromBin(BinID bin, const char* destination, const ch
     }
 
     const Impl::Recycled& item = *data.bin[index];
-    LifecycleUpdate update{content_};
-    result.status = update.prepare(ContentLifecycleKind::Restored, item.documents);
+    string fullPath = data.absolutePath(destination);
+    DynamicArray<string> restoredPaths;
+    result = data.folders.restoreBinItem(bin, fullPath.c_str(), name, &restoredPaths);
     if (result.status != StatusCode::Success) {
         return result;
     }
-    string fullPath = data.absolutePath(destination);
+    LifecycleUpdate update{content_};
+    if (content_ == nullptr) {
+        result.status = StatusCode::InternalError;
+        return result;
+    }
+    result.status = content_->prepareRestore(item.documents, restoredPaths, update.prepared);
+    if (result.status != StatusCode::Success) {
+        return result;
+    }
     result = data.folders.restoreFromBin(bin, fullPath.c_str(), name);
     if (result.status != StatusCode::Success) {
         return result;

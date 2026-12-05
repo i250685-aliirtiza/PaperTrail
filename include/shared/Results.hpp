@@ -26,7 +26,7 @@ struct SearchHit { FileID file{}; LineID line{}; std::size_t position{}; std::st
 struct SearchResult { StatusCode status{}; DynamicArray<SearchHit> hits; std::size_t documentsMatched{}; std::size_t bloomPassed{}; std::size_t bloomTotal{}; bool prefixQuery{}; };
 struct PostingResult { StatusCode status{}; DynamicArray<Posting> postings; };
 struct GraphResult { StatusCode status{}; DynamicArray<GraphRecord> records; };
-struct ExpandedLine { std::string text; std::size_t depth{}; bool cycleSkipped{}; bool unresolved{}; };
+struct ExpandedLine { std::string text; std::size_t depth{}; bool cycleSkipped{}; bool unresolved{}; std::string author{}; };
 struct ExpandResult { StatusCode status{}; DynamicArray<ExpandedLine> lines; };
 struct SimilarityResult { FileID first{}; FileID second{}; double score{}; CommitID commonAncestor{}; bool forkRelated{}; };
 struct SimilarityListResult { StatusCode status{}; DynamicArray<SimilarityResult> pairs; };

@@ -24,5 +24,6 @@ rm notes
 ls
 bin
 restore 1
-ls /notes
+cd /notes
+ls
 exit

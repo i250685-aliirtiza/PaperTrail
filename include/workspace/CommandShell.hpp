@@ -16,6 +16,7 @@ public:
 private:
     struct ScriptInput;
     std::string prompt() const;
+    std::string commandResult(const char* command, StatusCode status) const;
     StatusCode setChecks(const std::string& option);
     Workspace* workspace_{}; VersionControl* versionControl_{}; ContentServices* content_{}; InvariantChecker* checker_{}; Fuzzer* fuzzer_{}; Tick tick_{}; bool exiting_{};
     ScriptInput* script_{};

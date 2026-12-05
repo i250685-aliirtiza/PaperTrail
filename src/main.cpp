@@ -31,14 +31,16 @@ StatusCode runPaperTrail(const char* script) {
             shell.requestExit();
         }
 
-        if (status != StatusCode::Success) {
+        if (script != nullptr && status == StatusCode::NotFound) {
+            cerr << "error: " << script << " does not exist\n";
+        } else if (status != StatusCode::Success) {
             cerr << shell.formatResult(status) << '\n';
         }
     }
 
     StatusCode released = workspace.releaseDocumentHistories();
     if (released != StatusCode::Success) {
-        cerr << "Error: could not release document history\n";
+        cerr << "error: could not release document history\n";
         if (status == StatusCode::Success) {
             status = released;
         }

@@ -21,6 +21,64 @@ void stripCarriageReturn(string& line) {
     }
 }
 
+const char* usageFor(const string& action) {
+    struct Usage { const char* name; const char* syntax; };
+    const Usage commands[] = {
+        {"pwd", "pwd"}, {"cd", "cd <path>"}, {"ls", "ls [name|modified|size|ext] [asc|desc]"},
+        {"mkdir", "mkdir <name>"}, {"new", "new <name>"}, {"open", "open <name>"},
+        {"star", "star <name>"}, {"unstar", "unstar <name>"}, {"props", "props <name>"},
+        {"rm", "rm <name>"}, {"bin", "bin"}, {"restore", "restore <n>"}, {"emptybin", "emptybin"},
+        {"as", "as <author> add|insert|edit|delete|embed ..."}, {"show", "show"},
+        {"authors", "authors"}, {"tac", "tac <name>"}, {"status", "status"},
+        {"save", "save"}, {"discard", "discard"}, {"log", "log"}, {"view", "view <commit>"},
+        {"fork", "fork <doc> <new-name>"}, {"common", "common <doc1> <doc2>"},
+        {"merge", "merge <incoming> into <current>"}, {"search", "search <word> or search <prefix>*"},
+        {"backlinks", "backlinks"}, {"related", "related <h>"}, {"broken", "broken"},
+        {"orphans", "orphans"}, {"similar", "similar <k> [percent]"}, {"block", "block <word>"},
+        {"unblock", "unblock <word>"}, {"blocked", "blocked"},
+        {"fptest", "fptest <bloom|counting> <m> <k> <n>"}, {"check", "check on|off"},
+        {"fuzz", "fuzz <seed> <count>"}, {"run", "run <file>"}, {"exit", "exit"}
+    };
+    for (const Usage& command : commands) {
+        if (action == command.name) {
+            return command.syntax;
+        }
+    }
+    return nullptr;
+}
+
+const char* editUsage(const string& action) {
+    if (action == "add") return "as <author> add \"text\"";
+    if (action == "insert") return "as <author> insert <n> \"text\"";
+    if (action == "edit") return "as <author> edit <n> \"text\"";
+    if (action == "delete") return "as <author> delete <n>";
+    if (action == "embed") return "as <author> embed <name>";
+    return usageFor("as");
+}
+
+string leafName(const string& path) {
+    if (path.find_last_of('/') == string::npos) {
+        return path;
+    }
+    return path.substr(path.find_last_of('/') + 1);
+}
+
+string lowerWord(string word) {
+    for (char& letter : word) {
+        if (letter >= 'A' && letter <= 'Z') {
+            letter = static_cast<char>(letter - 'A' + 'a');
+        }
+    }
+    return word;
+}
+
+void printRate(double rate) {
+    int hundredths = static_cast<int>(rate * 10000 + 0.5);
+    cout << hundredths / 100 << '.';
+    if (hundredths % 100 < 10) cout << '0';
+    cout << hundredths % 100 << '%';
+}
+
 bool readSortKey(const string& text, SortKey& key) {
     if (text == "name") {
         key = SortKey::Name;
@@ -28,7 +86,7 @@ bool readSortKey(const string& text, SortKey& key) {
         key = SortKey::Modified;
     } else if (text == "size") {
         key = SortKey::Size;
-    } else if (text == "extension" || text == "ext") {
+    } else if (text == "ext") {
         key = SortKey::Extension;
     } else {
         return false;
@@ -51,8 +109,14 @@ StatusCode search(ContentServices& content, string query) {
     if (prefix) {
         query.pop_back();
     }
-    if (query.empty() || query.find('*') != string::npos) {
+    if (query.empty()) {
         return StatusCode::InvalidArgument;
+    }
+    for (char letter : query) {
+        if (!((letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') ||
+              (letter >= '0' && letter <= '9'))) {
+            return StatusCode::InvalidArgument;
+        }
     }
     SearchResult result = content.search(query.c_str(), prefix);
     if (result.status != StatusCode::Success) {
@@ -64,12 +128,14 @@ StatusCode search(ContentServices& content, string query) {
     }
     if (result.hits.empty()) {
         cout << "no matches\n";
+        return StatusCode::Success;
     }
-    cout << result.hits.size() << " match(es) in " << result.documentsMatched << " document(s)\n";
+    cout << result.hits.size() << (result.hits.size() == 1 ? " match in " : " matches in ")
+         << result.documentsMatched << (result.documentsMatched == 1 ? " document (bloom: " : " documents (bloom: ");
     if (prefix) {
-        cout << "bloom: skipped for prefix queries\n";
+        cout << "skipped for prefix queries)\n";
     } else {
-        cout << "bloom: " << result.bloomPassed << '/' << result.bloomTotal << " passed\n";
+        cout << result.bloomPassed << " of " << result.bloomTotal << " documents passed)\n";
     }
     return StatusCode::Success;
 }
@@ -80,6 +146,26 @@ string documentName(const Workspace& workspace, FileID file) {
         return "f" + to_string(file);
     }
     return document->getName();
+}
+
+string displayPath(const Workspace& workspace, FileID file) {
+    string path = workspace.getDocumentPath(file);
+    if (path.empty()) return documentName(workspace, file);
+
+    string folder = workspace.getCurrentPath();
+    const Document* current = workspace.getCurrentDocument();
+    if (current != nullptr) {
+        string currentPath = workspace.getDocumentPath(current->getFileID());
+        if (currentPath.find_last_of('/') == 0) {
+            folder = "/";
+        } else if (!currentPath.empty()) {
+            folder = currentPath.substr(0, currentPath.find_last_of('/'));
+        }
+    }
+    string name = leafName(path);
+    if (folder == "/" && path == folder + name) return name;
+    if (path == folder + '/' + name) return name;
+    return path;
 }
 
 StatusCode showSimilar(ContentServices& content, const Workspace& workspace, int limit, int threshold) {
@@ -98,7 +184,7 @@ StatusCode showSimilar(ContentServices& content, const Workspace& workspace, int
         }
     }
     if (!printed) {
-        cout << "no pairs\n";
+        cout << "no pairs at or above " << threshold << "%\n";
     }
     return StatusCode::Success;
 }
@@ -109,13 +195,37 @@ StatusCode showGraph(const Workspace& workspace, const GraphResult& result) {
     }
     for (int index = 0; index < result.records.size(); ++index) {
         const GraphRecord& record = result.records[index];
-        cout << documentName(workspace, record.source);
-        if (record.target != 0) {
-            cout << " -> " << documentName(workspace, record.target);
-        } else if (!record.reference.empty()) {
-            cout << " -> " << record.reference;
+        cout << record.distance << ' ' << displayPath(workspace, record.target) << '\n';
+    }
+    return StatusCode::Success;
+}
+
+StatusCode showBacklinks(const Workspace& workspace, FileID file, const GraphResult& result) {
+    if (result.status != StatusCode::Success) return result.status;
+    for (int index = 0; index < result.records.size(); ++index) {
+        const GraphRecord& record = result.records[index];
+        FileID neighbor = record.source;
+        if (neighbor == file || neighbor == 0) neighbor = record.target;
+        cout << displayPath(workspace, neighbor) << '\n';
+    }
+    return StatusCode::Success;
+}
+
+StatusCode showBroken(const Workspace& workspace, const GraphResult& links, const GraphResult& embeds) {
+    if (links.status != StatusCode::Success) return links.status;
+    if (embeds.status != StatusCode::Success) return embeds.status;
+
+    int link = 0;
+    int embed = 0;
+    while (link < links.records.size() || embed < embeds.records.size()) {
+        if (embed == embeds.records.size() ||
+            (link < links.records.size() && links.records[link].source <= embeds.records[embed].source)) {
+            const GraphRecord& record = links.records[link++];
+            cout << displayPath(workspace, record.source) << " -> " << record.reference << " (link)\n";
+        } else {
+            const GraphRecord& record = embeds.records[embed++];
+            cout << displayPath(workspace, record.source) << " -> " << record.reference << " (embed)\n";
         }
-        cout << '\n';
     }
     return StatusCode::Success;
 }
@@ -128,7 +238,11 @@ StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
         return search(content, arguments[1].text);
     }
     if (action == "block" && count == 2) {
-        return content.blockWord(arguments[1].text.c_str());
+        StatusCode status = content.blockWord(arguments[1].text.c_str());
+        if (status == StatusCode::Success) {
+            cout << "blocked " << lowerWord(arguments[1].text) << '\n';
+        }
+        return status;
     }
     if (action == "unblock" && count == 2) {
         return content.unblockWord(arguments[1].text.c_str());
@@ -138,13 +252,19 @@ StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
         for (int index = 0; index < result.words.size(); ++index) {
             cout << result.words[index] << '\n';
         }
+        if (result.status == StatusCode::Success) {
+            BlocklistResult counters = content.checkBlockedLine("");
+            if (counters.status == StatusCode::Success) {
+                cout << "exact lookups avoided: " << counters.avoidedLookups << '\n';
+            }
+        }
         return result.status;
     }
-    if (action == "similar" && count == 3) {
+    if (action == "similar" && (count == 2 || count == 3)) {
         int limit = 0;
-        int threshold = 0;
+        int threshold = 80;
         if (!readCount(arguments[1].text, limit) || limit == 0 ||
-            !readCount(arguments[2].text, threshold) || threshold > 100) {
+            (count == 3 && (!readCount(arguments[2].text, threshold) || threshold > 100))) {
             return StatusCode::InvalidArgument;
         }
         return showSimilar(content, workspace, limit, threshold);
@@ -167,20 +287,30 @@ StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
             return StatusCode::InvalidArgument;
         }
         if (result.status == StatusCode::Success) {
-            cout << "measured=" << result.measuredRate << " theoretical=" << result.theoreticalRate
-                 << " saturations=" << result.saturations << '\n';
+            cout << "fptest " << arguments[1].text << " m=" << slots << " k=" << hashes << " n=" << insertions << '\n';
+            cout << "formula : ";
+            printRate(result.theoreticalRate);
+            cout << " (1 - e^(-kn/m))^k\nmeasured : ";
+            printRate(result.measuredRate);
+            cout << " (" << static_cast<int>(result.measuredRate * 10000 + 0.5)
+                 << " of 10000 queries answered \"probably present\")\n";
+            if (arguments[1].text == "counting") cout << "counters saturated: " << result.saturations << '\n';
         }
         return result.status;
     }
     if (action == "orphans" && count == 1) {
-        return showGraph(workspace, content.orphanDocuments());
+        GraphResult result = content.orphanDocuments();
+        if (result.status == StatusCode::Success) {
+            for (int index = 0; index < result.records.size(); ++index) {
+                cout << displayPath(workspace, result.records[index].source) << '\n';
+            }
+        }
+        return result.status;
     }
     if (action == "broken" && count == 1) {
-        StatusCode status = showGraph(workspace, content.brokenLinks());
-        if (status != StatusCode::Success) {
-            return status;
-        }
-        return showGraph(workspace, content.brokenEmbeds());
+        GraphResult links = content.brokenLinks();
+        GraphResult embeds = content.brokenEmbeds();
+        return showBroken(workspace, links, embeds);
     }
     int depth = 0;
     if ((action == "backlinks" && count == 1) ||
@@ -190,7 +320,7 @@ StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
             return StatusCode::NoOpenDocument;
         }
         if (action == "backlinks") {
-            return showGraph(workspace, content.backlinks(document->getFileID()));
+            return showBacklinks(workspace, document->getFileID(), content.backlinks(document->getFileID()));
         }
         return showGraph(workspace, content.related(document->getFileID(), depth));
     }
@@ -200,11 +330,7 @@ StatusCode analysisCommand(ContentServices& content, const Workspace& workspace,
 StatusCode list(Workspace& workspace, const DynamicArray<Argument>& arguments) {
     SortKey key = SortKey::Name;
     SortDirection direction = SortDirection::Ascending;
-    const char* path = nullptr;
     int index = 1;
-    if (index < arguments.size() && !readSortKey(arguments[index].text, key)) {
-        path = arguments[index++].text.c_str();
-    }
     if (index < arguments.size() && readSortKey(arguments[index].text, key)) {
         ++index;
     }
@@ -218,7 +344,7 @@ StatusCode list(Workspace& workspace, const DynamicArray<Argument>& arguments) {
         return StatusCode::InvalidArgument;
     }
 
-    ExplorerListResult result = workspace.listDirectory(path, key, direction);
+    ExplorerListResult result = workspace.listDirectory(nullptr, key, direction);
     for (int entry = 0; entry < result.entries.size(); ++entry) {
         const ExplorerEntry& item = result.entries[entry];
         if (item.starred) {
@@ -227,6 +353,8 @@ StatusCode list(Workspace& workspace, const DynamicArray<Argument>& arguments) {
         cout << item.name;
         if (item.type == EntryType::Folder) {
             cout << '/';
+        } else {
+            cout << ' ' << item.lines << " lines " << item.size << " B t=" << item.modified;
         }
         cout << '\n';
     }
@@ -245,6 +373,38 @@ void printLines(const Document& document, bool reverse) {
             cout << position << " [" << line.author << "] " << line.text << '\n';
         }
     }
+}
+
+bool printExpanded(const Document& document, const ExpandResult& result) {
+    if (result.status != StatusCode::Success) return false;
+
+    // Expansion returns a depth-zero entry for each working line, followed by its embeds.
+    int rootLines = 0;
+    for (int index = 0; index < result.lines.size(); ++index) {
+        if (result.lines[index].depth == 0) ++rootLines;
+    }
+    if (rootLines != document.getLineCount()) return false;
+
+    int position = 0;
+    for (int index = 0; index < result.lines.size(); ++index) {
+        const ExpandedLine& expanded = result.lines[index];
+        if (expanded.depth == 0) {
+            LineData line;
+            ++position;
+            if (document.getText().getByPosition(position, line)) {
+                cout << position << " [" << line.author << "] " << line.text << '\n';
+            }
+        } else if (!expanded.unresolved && expanded.depth <= 8) {
+            for (int level = 0; level < static_cast<int>(expanded.depth); ++level) cout << "    ";
+            if (expanded.cycleSkipped) {
+                cout << "[embed cycle skipped]\n";
+            } else {
+                if (!expanded.author.empty()) cout << '[' << expanded.author << "] ";
+                cout << expanded.text << '\n';
+            }
+        }
+    }
+    return true;
 }
 
 void printAuthors(const Document& document) {
@@ -268,7 +428,8 @@ void printAuthors(const Document& document) {
         }
     }
     for (int index = 0; index < authors.size(); ++index) {
-        cout << authors[index].author << ' ' << authors[index].lines << '\n';
+        cout << authors[index].author << ' ' << authors[index].lines
+             << (authors[index].lines == 1 ? " line\n" : " lines\n");
     }
 }
 
@@ -298,8 +459,19 @@ StatusCode edit(Workspace& workspace, VersionControl& versions, const DynamicArr
     } else {
         result = versions.embedLine(*document, author, value);
     }
+    if (result.status == StatusCode::Success) {
+        const char* operation = "InsertLine";
+        if (action == "edit") operation = "EditLine";
+        if (action == "delete") operation = "DeleteLine";
+        cout << "staged " << operation << "(L" << result.line << ")\n";
+    }
+    int changedPosition = position;
+    if (action == "add" || action == "embed") {
+        changedPosition = document->getLineCount();
+    }
     for (int index = 0; index < result.blockedWords.size(); ++index) {
-        cout << "Warning: blocked word " << result.blockedWords[index] << '\n';
+        cout << "warning: line " << changedPosition << " contains blocked word \""
+             << result.blockedWords[index] << "\"\n";
     }
     return result.status;
 }
@@ -320,7 +492,18 @@ StatusCode historyCommand(Workspace& workspace, VersionControl& versions, Confli
             LogResult result = versions.getLog(*document);
             for (int index = 0; index < result.entries.size(); ++index) {
                 const HistoryEntry& entry = result.entries[index];
-                cout << 'c' << entry.commit << " tick=" << entry.tick << " operations=" << entry.operationCount << '\n';
+                cout << 'c' << entry.commit << " t=" << entry.tick << " depth " << entry.depth;
+                if (entry.isRoot) {
+                    cout << " root\n";
+                    continue;
+                }
+                cout << " ops " << entry.operationCount;
+                if (entry.mergedParent != 0) cout << " merges c" << entry.mergedParent;
+                if (!entry.authors.empty()) cout << " authors " << entry.authors[0];
+                for (int author = 1; author < entry.authors.size(); ++author) {
+                    cout << ", " << entry.authors[author];
+                }
+                cout << '\n';
             }
             return result.status;
         }
@@ -330,6 +513,10 @@ StatusCode historyCommand(Workspace& workspace, VersionControl& versions, Confli
             return StatusCode::InvalidArgument;
         }
         ViewResult result = versions.viewCommit(*document, commit);
+        if (result.status != StatusCode::Success) {
+            return result.status;
+        }
+        cout << "view c" << commit << " (read-only, " << result.lines.size() << " lines)\n";
         for (int index = 0; index < result.lines.size(); ++index) {
             const LineData& line = result.lines[index];
             cout << index + 1 << " [" << line.author << "] " << line.text << '\n';
@@ -350,7 +537,13 @@ StatusCode historyCommand(Workspace& workspace, VersionControl& versions, Confli
     }
     Document* firstDocument = workspace.getDocumentByFileID(first.file);
     if (action == "fork") {
-        return versions.forkDocument(*firstDocument, workspace, arguments[2].text.c_str(), tick).status;
+        const string& name = arguments[2].text;
+        ForkResult result = versions.forkDocument(*firstDocument, workspace, name.c_str(), tick);
+        if (result.status == StatusCode::Success) {
+            cout << "created " << name << " (F" << result.file << ") as a fork of "
+                 << firstDocument->getName() << " at c" << result.inheritedHead << '\n';
+        }
+        return result.status;
     }
 
     ExplorerResult second = workspace.findDocument(arguments[count - 1].text.c_str());
@@ -361,15 +554,20 @@ StatusCode historyCommand(Workspace& workspace, VersionControl& versions, Confli
     if (action == "common") {
         CommonAncestorResult result = versions.findCommonAncestor(*firstDocument, *secondDocument);
         if (result.status == StatusCode::Success) {
-            cout << 'c' << result.commit << '\n';
+            cout << "common ancestor: c" << result.commit << " (depth " << result.depth << ")\n";
+            cout << firstDocument->getName() << " is " << result.firstAhead
+                 << (result.firstAhead == 1 ? " commit" : " commits") << " ahead (c" << versions.getHead(*firstDocument) << ")\n";
+            cout << secondDocument->getName() << " is " << result.secondAhead
+                 << (result.secondAhead == 1 ? " commit" : " commits") << " ahead (c" << versions.getHead(*secondDocument) << ")\n";
         }
         return result.status;
     }
 
     MergeResult result = versions.mergeDocuments(*secondDocument, *firstDocument, resolver, tick);
     if (result.status == StatusCode::Success) {
-        cout << "Merged c" << result.commit << " | applied=" << result.applied
-             << " skipped=" << result.skipped << " kept=" << result.kept << '\n';
+        cout << "merged " << firstDocument->getName() << " into " << secondDocument->getName()
+             << " as c" << result.commit << ": " << result.applied << " applied, " << result.skipped
+             << " skipped, " << result.kept << " kept, " << result.noted << " noted\n";
     }
     return result.status;
 }
@@ -406,7 +604,7 @@ string CommandShell::prompt() const {
         }
         path += document->getName();
     }
-    return formatBreadcrumb(path) + "> ";
+    return formatBreadcrumb(path) + " $ ";
 }
 
 StatusCode CommandShell::runInteractive() {
@@ -465,17 +663,19 @@ StatusCode CommandShell::executeLine(const char* line) {
     }
 
     ++tick_;
+    bool checkThisCommand = checksEnabled_;
     StatusCode status = dispatch(line);
-    string message = formatResult(status);
+    string message = commandResult(line, status);
     if (!message.empty()) {
         cout << message << '\n';
     }
-    if (checksEnabled_ && !exiting_) {
+    if (checkThisCommand && checksEnabled_ && !exiting_) {
         DiagnosticResult check = checker_->checkAll();
         ++checksRun_;
         if (check.status != StatusCode::Success) {
             ++checksFailed_;
-            cout << "Invariant check failed: " << check.details << '\n';
+            cout << "INVARIANT FAILED: " << check.details << '\n';
+            requestExit();
             return check.status;
         }
     }
@@ -502,9 +702,10 @@ StatusCode CommandShell::dispatch(const char* command) {
             return StatusCode::InvalidArgument;
         }
         FuzzResult result = fuzzer_->run(seed, commands, *this, *checker_);
-        cout << "Fuzz commands: " << result.commandsRun << '\n';
-        if (!result.replayScriptPath.empty()) {
-            cout << "Replay: " << result.replayScriptPath << '\n';
+        if (result.status == StatusCode::Success) {
+            cout << "fuzz " << seed << ": " << result.commandsRun << " commands run, written to "
+                 << result.replayScriptPath << '\n';
+            cout << "invariants: all ok (checked after " << result.commandsRun << " commands)\n";
         }
         if (!result.failingCommand.empty()) {
             cout << "Failed command: " << result.failingCommand << '\n';
@@ -534,26 +735,45 @@ StatusCode CommandShell::dispatch(const char* command) {
         return StatusCode::Success;
     }
     if (action == "cd" && count == 2) {
+        if (arguments[1].text == ".." && workspace_->getCurrentPath() == "/") {
+            return StatusCode::InvalidArgument;
+        }
         return workspace_->changeDirectory(arguments[1].text.c_str());
     }
     if (action == "mkdir" && count == 2) {
         return workspace_->createFolder(".", arguments[1].text.c_str());
     }
     if (action == "new" && count == 2) {
-        return workspace_->createDocument(".", arguments[1].text.c_str(), tick_).status;
+        ExplorerResult result = workspace_->createDocument(".", arguments[1].text.c_str(), tick_);
+        if (result.status == StatusCode::Success) {
+            cout << "created " << arguments[1].text << " (F" << result.file << ")\n";
+        }
+        return result.status;
     }
     if (action == "rm" && count == 2) {
+        bool isFolder = workspace_->findDocument(arguments[1].text.c_str()).status == StatusCode::WrongEntryType;
         BinResult result = workspace_->moveToBin(arguments[1].text.c_str());
         if (result.status == StatusCode::Success) {
-            cout << result.resultingPath << " moved to bin " << result.bin << '\n';
+            cout << "moved " << leafName(result.resultingPath);
+            if (isFolder) cout << '/';
+            cout << " to the recycle bin as item " << result.bin << '\n';
         }
         return result.status;
     }
     if (action == "bin" && count == 1) {
         BinListResult result = workspace_->listRecycleBin();
+        if (result.status == StatusCode::Success && result.entries.empty()) {
+            cout << "the bin is empty\n";
+        }
         for (int index = 0; index < result.entries.size(); ++index) {
             const BinEntry& item = result.entries[index];
-            cout << item.bin << ' ' << item.name << " (from " << item.originalParentPath << ")\n";
+            cout << item.bin << ' ' << item.name;
+            if (item.type == EntryType::Folder) cout << '/';
+            cout << " from " << item.originalParentPath;
+            if (item.type == EntryType::Folder) {
+                cout << " (" << item.documentCount << (item.documentCount == 1 ? " document)" : " documents)");
+            }
+            cout << '\n';
         }
         return result.status;
     }
@@ -562,17 +782,32 @@ StatusCode CommandShell::dispatch(const char* command) {
         if (!readNumber(arguments[1].text, bin) || bin == 0) {
             return StatusCode::InvalidArgument;
         }
+        BinEntry original;
+        BinListResult entries = workspace_->listRecycleBin();
+        for (int index = 0; index < entries.entries.size(); ++index) {
+            if (entries.entries[index].bin == bin) {
+                original = entries.entries[index];
+                break;
+            }
+        }
         BinResult result = workspace_->restoreFromBin(bin, nullptr, nullptr);
         if (result.status == StatusCode::Success) {
-            cout << "Restored " << result.resultingPath << '\n';
+            cout << "restored " << result.resultingPath;
+            if (result.originalParentMissing && result.nameCollisionResolved) {
+                cout << " (its folder is not available; " << original.name << " was taken)";
+            } else if (result.originalParentMissing) {
+                cout << " (its folder " << original.originalParentPath << " is not available)";
+            }
+            cout << '\n';
         }
         return result.status;
     }
     if (action == "emptybin" && count == 1) {
         EmptyBinResult result = workspace_->emptyRecycleBin();
         if (result.status == StatusCode::Success) {
-            cout << "Deleted " << result.itemsDeleted << " bin item(s), " << result.documentsFreed
-                 << " document(s)\n";
+            cout << "emptied the bin: " << result.itemsDeleted
+                 << (result.itemsDeleted == 1 ? " item" : " items") << " deleted permanently, "
+                 << result.documentsFreed << (result.documentsFreed == 1 ? " document" : " documents") << " freed\n";
         }
         return result.status;
     }
@@ -600,10 +835,11 @@ StatusCode CommandShell::dispatch(const char* command) {
             string extension;
             if (props.name.find_last_of('.') != string::npos) {
                 int dot = static_cast<int>(props.name.find_last_of('.'));
-                extension = props.name.substr(dot + 1);
+                extension = props.name.substr(dot);
             }
-            cout << props.name << " | extension=" << extension << " lines=" << props.lines
-                 << " bytes=" << props.bytes << " modified=" << props.modified << '\n';
+            cout << "name: " << props.name << "\nextension: " << extension
+                 << "\nlines: " << props.lines << "\nsize: " << props.bytes << " bytes\nlast modified: t="
+                 << props.modified << "\nstarred: " << (props.starred ? "yes" : "no") << '\n';
         }
         return props.status;
     }
@@ -619,22 +855,34 @@ StatusCode CommandShell::dispatch(const char* command) {
         }
         if (action == "save") {
             SaveResult result = versionControl_->save(*document, tick_);
-            if (result.status == StatusCode::Success) {
-                cout << "Saved c" << result.commit << '\n';
+            if (result.status == StatusCode::NoOp || (result.status == StatusCode::Success && result.operationCount == 0)) {
+                cout << "nothing to save\n";
+            } else if (result.status == StatusCode::Success) {
+                cout << "saved c" << result.commit << " (" << result.operationCount
+                     << (result.operationCount == 1 ? " op)\n" : " ops)\n");
             }
             return result.status;
         }
         if (action == "discard") {
-            return versionControl_->discard(*document).status;
+            DiscardResult result = versionControl_->discard(*document);
+            if (result.status == StatusCode::NoOp || (result.status == StatusCode::Success && result.operationCount == 0)) {
+                cout << "nothing to discard\n";
+            } else if (result.status == StatusCode::Success) {
+                cout << "discarded " << result.operationCount
+                     << (result.operationCount == 1 ? " staged op\n" : " staged ops\n");
+            }
+            return result.status;
         }
         if (action == "show") {
-            printLines(*document, false);
+            if (!printExpanded(*document, content_->expandDocument(document->getFileID()))) {
+                printLines(*document, false);
+            }
         }
         StatusResult result = versionControl_->getStatus(*document);
         if (result.status == StatusCode::Success) {
-            cout << document->getName() << " | head=c" << result.head << " lines=" << result.lines
-                 << " staged=" << result.staged << " links=" << result.linksOut
-                 << " backlinks=" << result.backlinks << " blocked=" << result.blockedLines << '\n';
+            cout << document->getName() << " | head c" << result.head << " | " << result.lines
+                 << " lines | staged " << result.staged << " | links out " << result.linksOut
+                 << " | backlinks " << result.backlinks << " | blocked " << result.blockedLines << '\n';
         }
         return result.status;
     }
@@ -668,9 +916,6 @@ string CommandShell::formatBreadcrumb(const string& path) const {
 
     const string prefix = "root > ... > ";
     string tail = parts[parts.size() - 1];
-    if (prefix.size() + tail.size() > 40) {
-        return "... > " + tail;
-    }
     for (int index = parts.size() - 2; index >= 0; --index) {
         if (prefix.size() + parts[index].size() + 3 + tail.size() > 40) {
             break;
@@ -680,25 +925,164 @@ string CommandShell::formatBreadcrumb(const string& path) const {
     return prefix + tail;
 }
 
+string CommandShell::commandResult(const char* command, StatusCode status) const {
+    if (status == StatusCode::Success || status == StatusCode::NoOp) {
+        return "";
+    }
+
+    DynamicArray<Argument> arguments;
+    bool parsed = readArguments(command, arguments);
+    if (arguments.empty()) {
+        return formatResult(status);
+    }
+    const string& action = arguments[0].text;
+    string value;
+    if (arguments.size() > 1) value = arguments[1].text;
+    string editAction;
+    if (action == "as" && arguments.size() > 2) editAction = arguments[2].text;
+
+    if (status == StatusCode::InvalidArgument) {
+        if (action == "cd" && value == ".." && workspace_->getCurrentPath() == "/" && arguments.size() == 2) {
+            return "error: already at the root";
+        }
+        if (action == "search" && arguments.size() == 2) {
+            return "error: search takes one word or a prefix ending in *";
+        }
+        if ((action == "block" || action == "unblock") && arguments.size() == 2) {
+            return "error: a blocked word may contain only letters and digits";
+        }
+        if (editAction == "add" || editAction == "insert" || editAction == "edit") {
+            int count = 5;
+            if (editAction == "add") count = 4;
+            if (!parsed || (arguments.size() == count && !arguments[count - 1].quoted)) {
+                return "error: text must be inside double quotes";
+            }
+        }
+        const char* syntax = usageFor(action);
+        if (syntax == nullptr) {
+            return "error: unknown command \"" + action + "\"";
+        }
+        if (action == "as") syntax = editUsage(editAction);
+        return string("error: usage: ") + syntax;
+    }
+    if (status == StatusCode::InvalidName) {
+        if (action == "fork" && arguments.size() == 3) value = arguments[2].text;
+        return "error: invalid name \"" + value + "\"";
+    }
+    if (status == StatusCode::InvalidAuthor && action == "as") {
+        return "error: invalid author \"" + value + "\"";
+    }
+    if (status == StatusCode::InvalidPosition && arguments.size() > 3) {
+        const Document* document = workspace_->getCurrentDocument();
+        if (document != nullptr) {
+            int lines = document->getLineCount();
+            string number = arguments[3].text;
+            if (editAction == "insert") {
+                return "error: cannot insert at line " + number + " (the document has " +
+                       to_string(lines) + " lines; use 1 to " + to_string(lines + 1) + ')';
+            }
+            return "error: line " + number + " does not exist (the document has " + to_string(lines) + " lines)";
+        }
+    }
+    if (status == StatusCode::NotFound && arguments.size() >= 2) {
+        if (action == "restore") return "error: the bin has no item " + value;
+        if (action == "unblock") return "error: " + lowerWord(value) + " is not blocked";
+        if (action == "unstar" && workspace_->findDocument(value.c_str()).status == StatusCode::Success) {
+            return "error: " + value + " is not starred";
+        }
+        if ((action == "merge" || action == "common") &&
+            workspace_->findDocument(value.c_str()).status == StatusCode::Success) {
+            value = arguments[arguments.size() - 1].text;
+        }
+        return "error: " + value + " does not exist";
+    }
+    if (status == StatusCode::WrongEntryType) {
+        if (action == "cd") return "error: " + value + " is not a folder";
+        if (action == "open") return "error: " + value + " is a folder, not a document";
+        if (action == "props") return "error: only files have properties";
+        if (action == "star" || action == "unstar") return "error: only files can be starred";
+    }
+    if (status == StatusCode::AlreadyExists) {
+        if (action == "star") return "error: " + value + " is already starred";
+        if (action == "block") return "error: " + lowerWord(value) + " is already blocked";
+        if (action == "fork" && arguments.size() == 3) value = arguments[2].text;
+        if (action == "mkdir" || action == "new" || action == "fork") {
+            return "error: " + value + " already exists in " + workspace_->getCurrentPath();
+        }
+    }
+    if (status == StatusCode::CapacityExceeded) {
+        if (action == "new" || action == "fork") return "error: limit of 50 documents reached";
+        if (action == "as") return "error: limit of 5000 lines per document reached";
+        if (action == "merge") return "error: merge would exceed 5000 lines; nothing changed";
+    }
+    if (status == StatusCode::StagedChanges) {
+        if (action == "merge" && arguments.size() == 4) {
+            ExplorerResult incoming = workspace_->findDocument(value.c_str());
+            const Document* document = workspace_->getDocumentByFileID(incoming.file);
+            if (document != nullptr && !versionControl_->hasStagedChanges(*document)) value = arguments[3].text;
+        }
+        return "error: " + value + " has staged changes; save or discard first";
+    }
+    if (status == StatusCode::OutsideHistory && action == "view") {
+        const Document* document = workspace_->getCurrentDocument();
+        if (document != nullptr) {
+            return "error: " + value + " is not in the first-parent history of " + document->getName();
+        }
+    }
+    if (status == StatusCode::UnrelatedHistory && arguments.size() >= 3) {
+        return "error: " + value + " and " + arguments[arguments.size() - 1].text + " share no common ancestor";
+    }
+    if (status == StatusCode::EmbedCycle) {
+        if (action == "restore" || action == "fork") {
+            return "error: " + action + " rejected, it would create an embed cycle";
+        }
+        string message = "error: embed rejected, it would create a cycle";
+        if (action == "save" || action == "merge") {
+            message = "error: " + action + " rejected, it would create an embed cycle";
+        }
+        const DynamicArray<FileID>& cycle = content_->lastEmbedCycle();
+        for (int index = 0; index < cycle.size(); ++index) {
+            if (index == 0) message += "\n  ";
+            else message += " -> ";
+            message += displayPath(*workspace_, cycle[index]);
+        }
+        return message;
+    }
+    return formatResult(status);
+}
+
 ConflictChoice CommandShell::resolve(const ConflictInfo& conflict) {
-    cout << "Conflict on L" << conflict.line << " (keep/take/abort): " << flush;
+    const char* kind = "edit vs edit";
+    if (conflict.kind == ConflictKind::EditDelete) kind = "edit vs delete";
+    if (conflict.kind == ConflictKind::DeleteEdit) kind = "delete vs edit";
+    cout << "conflict on L" << conflict.line << " (" << kind << ")\n";
+    cout << "current : ";
+    if (conflict.currentDeleted || conflict.currentText == nullptr) {
+        cout << "(deleted)\n";
+    } else {
+        cout << '"' << conflict.currentText << "\"\n";
+    }
+    cout << "incoming: ";
+    if (conflict.incomingDeleted || conflict.incomingText == nullptr) {
+        cout << "(deleted)\n";
+    } else {
+        cout << '"' << conflict.incomingText << "\"\n";
+    }
+    cout << "choose keep or take (or abort): " << flush;
     string answer;
     istream& input = script_ == nullptr ? cin : script_->input;
-    if (getline(input, answer)) {
+    while (getline(input, answer)) {
         stripCarriageReturn(answer);
         if (script_ != nullptr) {
             cout << answer << '\n';
         }
         DynamicArray<Argument> arguments;
-        if (!readArguments(answer.c_str(), arguments) || arguments.size() != 1 || arguments[0].quoted) {
-            return ConflictChoice::Abort;
+        if (readArguments(answer.c_str(), arguments) && arguments.size() == 1 && !arguments[0].quoted) {
+            if (arguments[0].text == "keep") return ConflictChoice::Keep;
+            if (arguments[0].text == "take") return ConflictChoice::Take;
+            if (arguments[0].text == "abort") return ConflictChoice::Abort;
         }
-        if (arguments[0].text == "keep") {
-            return ConflictChoice::Keep;
-        }
-        if (arguments[0].text == "take") {
-            return ConflictChoice::Take;
-        }
+        cout << "choose keep, take or abort: " << flush;
     }
     return ConflictChoice::Abort;
 }
@@ -714,7 +1098,9 @@ StatusCode CommandShell::setChecks(const string& option) {
     }
     if (option == "off") {
         if (checksEnabled_) {
-            cout << "Checks: " << checksRun_ << " run, " << checksFailed_ << " failed\n";
+            if (checksFailed_ == 0) {
+                cout << "invariants: all ok (checked after " << checksRun_ << " commands)\n";
+            }
             checksEnabled_ = false;
         }
         return StatusCode::Success;
@@ -726,28 +1112,28 @@ string CommandShell::formatResult(StatusCode status) const {
     switch (status) {
         case StatusCode::Success:
         case StatusCode::NoOp: return "";
-        case StatusCode::AlreadyUpToDate: return "Already up to date";
-        case StatusCode::InvalidArgument: return "Error: invalid command or arguments";
-        case StatusCode::InvalidName: return "Error: invalid name";
-        case StatusCode::InvalidAuthor: return "Error: invalid author";
-        case StatusCode::InvalidPosition: return "Error: invalid line position";
-        case StatusCode::InvalidText: return "Error: invalid text";
-        case StatusCode::TextTooLong: return "Error: line text is too long";
-        case StatusCode::NotFound: return "Error: entry not found";
-        case StatusCode::AlreadyExists: return "Error: entry already exists";
-        case StatusCode::NoOpenDocument: return "Error: no open document";
-        case StatusCode::WrongEntryType: return "Error: wrong entry type";
-        case StatusCode::StagedChanges: return "Error: document has staged changes";
-        case StatusCode::CapacityExceeded: return "Error: capacity exceeded";
-        case StatusCode::EmbedCycle: return "Error: embed cycle";
-        case StatusCode::Aborted: return "Aborted";
-        case StatusCode::SelfMerge: return "Error: cannot merge a document into itself";
-        case StatusCode::UnrelatedHistory: return "Error: documents have unrelated history";
-        case StatusCode::OutsideHistory: return "Error: commit is outside history";
-        case StatusCode::Conflict: return "Error: conflict";
-        case StatusCode::InternalError: return "Error: internal error";
+        case StatusCode::AlreadyUpToDate: return "already up to date";
+        case StatusCode::InvalidArgument: return "error: invalid command or arguments";
+        case StatusCode::InvalidName: return "error: invalid name";
+        case StatusCode::InvalidAuthor: return "error: invalid author";
+        case StatusCode::InvalidPosition: return "error: invalid line position";
+        case StatusCode::InvalidText: return "error: text must be inside double quotes";
+        case StatusCode::TextTooLong: return "error: line text is longer than 200 characters";
+        case StatusCode::NotFound: return "error: entry not found";
+        case StatusCode::AlreadyExists: return "error: entry already exists";
+        case StatusCode::NoOpenDocument: return "error: no document is open";
+        case StatusCode::WrongEntryType: return "error: wrong entry type";
+        case StatusCode::StagedChanges: return "error: document has staged changes";
+        case StatusCode::CapacityExceeded: return "error: capacity exceeded";
+        case StatusCode::EmbedCycle: return "error: embed cycle";
+        case StatusCode::Aborted: return "merge aborted, nothing changed";
+        case StatusCode::SelfMerge: return "error: a document cannot be merged into itself";
+        case StatusCode::UnrelatedHistory: return "error: documents have unrelated history";
+        case StatusCode::OutsideHistory: return "error: commit is outside history";
+        case StatusCode::Conflict: return "error: conflict";
+        case StatusCode::InternalError: return "error: internal error";
     }
-    return "Error: unknown status";
+    return "error: unknown status";
 }
 
 Tick CommandShell::currentTick() const { return tick_; }

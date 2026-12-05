@@ -564,6 +564,11 @@ BinResult FolderTree::moveToBin(const char* path, BinID bin) {
 }
 
 BinResult FolderTree::restoreFromBin(BinID bin, const char* destination, const char* name) {
+    return restoreBinItem(bin, destination, name, nullptr);
+}
+
+BinResult FolderTree::restoreBinItem(BinID bin, const char* destination, const char* name,
+                                    DynamicArray<string>* previewPaths) {
     BinResult result;
     result.bin = bin;
     BinItem** link = findBinItem(bin);
@@ -612,6 +617,16 @@ BinResult FolderTree::restoreFromBin(BinID bin, const char* destination, const c
     }
 
     result.resultingPath = newPath;
+    if (previewPaths != nullptr) {
+        DynamicArray<Node::IndexedPath> paths;
+        node->collectPaths(newPath, paths);
+        for (int index = 0; index < paths.size(); ++index) {
+            if (paths[index].node->type == EntryType::Document) {
+                previewPaths->pushBack(paths[index].path);
+            }
+        }
+        return result;
+    }
     if (!attachSubtree(node, parent, newPath)) {
         result.status = StatusCode::AlreadyExists;
         result.resultingPath.clear();

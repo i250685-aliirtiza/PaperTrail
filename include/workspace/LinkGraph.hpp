@@ -1,7 +1,40 @@
 #pragma once
 #include "../shared/Types.hpp"
 #include "../shared/Results.hpp"
-namespace papertrail { class LinkGraph { public: /** Constructs an empty saved-link graph. */ LinkGraph(); /** Releases adjacency lists. */ ~LinkGraph(); LinkGraph(const LinkGraph&) = delete; LinkGraph& operator=(const LinkGraph&) = delete; LinkGraph(LinkGraph&&) = delete; LinkGraph& operator=(LinkGraph&&) = delete; /** Synchronizes one document's saved outgoing links atomically. */ StatusCode synchronizeSavedLinks(FileID source,const char* folder,const char* text); /** Returns outgoing links. */ GraphResult outgoing(FileID source) const; /** Returns backlinks. */ GraphResult backlinks(FileID target) const; /** Performs bounded BFS over related documents. */ GraphResult related(FileID source,std::size_t depth) const; /** Lists unresolved links. */ GraphResult broken() const; /** Lists live documents with no incoming links. */ GraphResult orphans() const; /** Registers a newly created or forked document. */ StatusCode onDocumentCreated(FileID file); /** Updates bin visibility. */ StatusCode onDocumentBinned(FileID file,bool binned); /** Removes permanent-deletion edges. */ StatusCode onDocumentDeleted(FileID file); /** Validates adjacency symmetry and counts. */ DiagnosticResult validate() const; private: struct Edge; Edge* edges_{}; };
-}
+namespace papertrail {
+
+namespace reference_graph { class Graph; }
+
+class LinkGraph {
+public:
+    LinkGraph();
+    ~LinkGraph();
+    LinkGraph(const LinkGraph&) = delete;
+    LinkGraph& operator=(const LinkGraph&) = delete;
+
+    StatusCode onDocumentCreated(FileID file);
+    // Supply the canonical path when a document is created, moved, or renamed.
+    StatusCode setDocumentPath(FileID file, const char* path);
+    StatusCode onDocumentBinned(FileID file, bool binned);
+    StatusCode onDocumentDeleted(FileID file);
+    // A null folder uses the folder from the registered path.
+    StatusCode synchronizeSavedLinks(FileID source, const char* folder, const char* text);
+    StatusCode synchronizeSavedLinks(FileID source, const DynamicArray<LineData>& lines);
+
+    GraphResult outgoing(FileID source) const;
+    GraphResult backlinks(FileID target) const;
+    GraphResult related(FileID source, int depth) const;
+    GraphResult broken() const;
+    GraphResult orphans() const;
+    DiagnosticResult validate() const;
+
+    void cloneFrom(const LinkGraph& source);
+    void swapWith(LinkGraph& other);
+
+private:
+    reference_graph::Graph* graph_;
+};
+
+} // namespace papertrail
 
 
