@@ -77,9 +77,52 @@ void testFolderTree() {
     check(tree.validate().status == StatusCode::Success, "validate restored tree");
 }
 
+void testPathIndex() {
+    FolderTree tree;
+    check(tree.findPath("/").resolvedPath == "/", "find root by its canonical path");
+    check(tree.createFolder("/", "notes") == StatusCode::Success, "create indexed folder");
+    check(tree.createFolder("/notes", "drafts") == StatusCode::Success, "create indexed child folder");
+    check(tree.insertDocument("/notes/drafts", 10, "page.txt") == StatusCode::Success, "index nested document");
+    check(tree.insertDocument("/notes/drafts", 11, "page.txt") == StatusCode::AlreadyExists, "reject duplicate path");
+    check(tree.findPath("//notes/./drafts/../drafts/page.txt").resolvedPath == "/notes/drafts/page.txt",
+          "normalize separators and dot segments");
+    check(tree.findPath("notes/drafts/page.txt").file == 10, "resolve root-relative lookup");
+    check(tree.findPath("/notes/missing/../drafts/page.txt").status == StatusCode::NotFound,
+          "reject a missing intermediate folder");
+    check(tree.findPath("/notes/drafts/page.txt/..").status == StatusCode::WrongEntryType,
+          "reject traversal through a document");
+    check(tree.findPath("/notes/drafts/PAGE.txt").status == StatusCode::NotFound, "preserve case sensitivity");
+
+    check(tree.moveToBin("/notes", 1).status == StatusCode::Success, "unindex a binned subtree");
+    check(tree.findPath("/notes/drafts/page.txt").status == StatusCode::NotFound, "hide binned descendants");
+    check(tree.validate().status == StatusCode::Success, "validate the index with a binned subtree");
+    check(tree.createFolder("/", "notes") == StatusCode::Success, "reuse a binned path");
+    BinResult restored = tree.restoreFromBin(1, nullptr, nullptr);
+    check(restored.status == StatusCode::Success && restored.nameCollisionResolved &&
+          restored.resultingPath == "/notes_restored", "restore under a collision-safe name");
+    check(tree.findPath("/notes_restored/drafts/page.txt").file == 10, "reindex renamed descendants");
+    check(tree.findPath("/notes/drafts/page.txt").status == StatusCode::NotFound, "keep old paths clear");
+
+    check(tree.moveToBin("/notes_restored/drafts", 2).status == StatusCode::Success, "bin a nested folder");
+    restored = tree.restoreFromBin(2, "/notes", "moved");
+    check(restored.status == StatusCode::Success && tree.findPath("/notes/moved/page.txt").file == 10,
+          "reindex descendants under another parent");
+    check(tree.removeEntry("/notes/moved") == StatusCode::Success, "remove an indexed subtree");
+    check(tree.findPath("/notes/moved/page.txt").status == StatusCode::NotFound, "hide deleted descendants");
+
+    for (int index = 0; index < 40; ++index) {
+        string name = "folder" + to_string(index);
+        check(tree.createFolder("/", name.c_str()) == StatusCode::Success, "add folder across hash table growth");
+    }
+    check(tree.findPath("/folder0").status == StatusCode::Success &&
+          tree.findPath("/folder39").status == StatusCode::Success, "retain paths after hash table growth");
+    check(tree.validate().status == StatusCode::Success, "validate final path index");
+}
+
 int main() {
     testCommandInput();
     testFolderTree();
+    testPathIndex();
 
     if (failures != 0) {
         return 1;

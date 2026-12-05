@@ -8,12 +8,23 @@ using namespace std;
 
 struct FolderTree::Node {
     string name;
+    string path;
     EntryType type;
     Node* parent;
     FolderID folder;
     FileID file;
     uint64_t creationOrder;
     DynamicArray<Node*> children;
+
+    struct Owner {
+        Node* node;
+        ~Owner() { delete node; }
+    };
+
+    struct IndexedPath {
+        Node* node;
+        string path;
+    };
 
     Node(const char* entryName, EntryType entryType, Node* parentNode,
          FolderID folderId, FileID fileId, uint64_t order)
@@ -35,12 +46,44 @@ struct FolderTree::Node {
         return nullptr;
     }
 
-    void appendPath(string& path) const {
-        if (parent != nullptr) {
-            parent->appendPath(path);
-            path += '/';
-            path += name;
+    string childPath(const string& childName) const {
+        if (path == "/") {
+            return path + childName;
         }
+        return path + '/' + childName;
+    }
+
+    void collectPaths(const string& newPath, DynamicArray<IndexedPath>& paths) {
+        paths.pushBack({this, newPath});
+        for (int index = 0; index < children.size(); ++index) {
+            Node* child = children[index];
+            child->collectPaths(newPath + '/' + child->name, paths);
+        }
+    }
+
+    void removeFromIndex(HashMap<string, Node*>& paths) const {
+        paths.erase(path);
+        for (int index = 0; index < children.size(); ++index) {
+            children[index]->removeFromIndex(paths);
+        }
+    }
+
+    bool validatePaths(const HashMap<string, Node*>& paths, int& count) const {
+        string expected = "/";
+        if (parent != nullptr) {
+            expected = parent->childPath(name);
+        }
+        Node* indexed = nullptr;
+        if (path != expected || !paths.find(path, indexed) || indexed != this) {
+            return false;
+        }
+        ++count;
+        for (int index = 0; index < children.size(); ++index) {
+            if (!children[index]->validatePaths(paths, count)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     void collectDocumentIds(DynamicArray<FileID>& output) const {
@@ -88,11 +131,7 @@ struct FolderTree::Node {
         while (children[index] != child) {
             ++index;
         }
-        for (; index + 1 < children.size(); ++index) {
-            children[index] = children[index + 1];
-        }
-        Node* unused = nullptr;
-        children.popBack(unused);
+        children.removeAt(index);
         child->parent = nullptr;
     }
 
@@ -204,7 +243,13 @@ const char* FolderTree::Node::validateSubtree(const Node* expectedParent) const 
     return nullptr;
 }
 
-FolderTree::FolderTree() : root_(new Node("", EntryType::Folder, nullptr, 1, 0, 0)) {}
+FolderTree::FolderTree() {
+    Node::Owner root{new Node("", EntryType::Folder, nullptr, 1, 0, 0)};
+    root.node->path = "/";
+    pathLookup_.insert(root.node->path, root.node);
+    root_ = root.node;
+    root.node = nullptr;
+}
 
 FolderTree::~FolderTree() {
     delete root_;
@@ -220,6 +265,12 @@ FolderTree::Node* FolderTree::resolvePath(const char* path, StatusCode& status) 
     if (path == nullptr || *path == '\0') {
         status = StatusCode::InvalidArgument;
         return nullptr;
+    }
+
+    Node* indexed = nullptr;
+    if (*path == '/' && pathLookup_.find(path, indexed)) {
+        status = StatusCode::Success;
+        return indexed;
     }
 
     // Workspace supplies the starting folder by expanding relative paths.
@@ -245,11 +296,11 @@ FolderTree::Node* FolderTree::resolvePath(const char* path, StatusCode& status) 
                 current = current->parent;
             }
         } else if (name != ".") {
-            current = current->findChild(name);
-            if (current == nullptr) {
+            if (!pathLookup_.find(current->childPath(name), indexed)) {
                 status = StatusCode::NotFound;
                 return nullptr;
             }
+            current = indexed;
         }
     }
     status = StatusCode::Success;
@@ -263,21 +314,60 @@ PathLookupResult FolderTree::findPath(const char* path) const {
         result.type = node->type;
         result.file = node->file;
         result.folder = node->folder;
-        node->appendPath(result.resolvedPath);
-        if (result.resolvedPath.empty()) {
-            result.resolvedPath = "/";
-        }
+        result.resolvedPath = node->path;
     }
     return result;
 }
 
 string FolderTree::documentPath(FileID file) const {
-    string path;
     const Node* node = root_->findDocument(file);
-    if (node != nullptr) {
-        node->appendPath(path);
+    if (node == nullptr) {
+        return "";
     }
-    return path;
+    return node->path;
+}
+
+bool FolderTree::attachSubtree(Node* node, Node* parent, const string& path) {
+    DynamicArray<Node::IndexedPath> entries;
+    node->collectPaths(path, entries);
+
+    // If attaching fails, erase just the new entries from the path index.
+    struct PendingPaths {
+        HashMap<string, Node*>& lookup;
+        const DynamicArray<Node::IndexedPath>& entries;
+        int count = 0;
+
+        ~PendingPaths() {
+            for (int index = 0; index < count; ++index) {
+                lookup.erase(entries[index].path);
+            }
+        }
+    } pending{pathLookup_, entries};
+
+    for (int index = 0; index < entries.size(); ++index) {
+        const Node::IndexedPath& entry = entries[index];
+        if (pathLookup_.contains(entry.path)) {
+            return false;
+        }
+        ++pending.count;
+        pathLookup_.insert(entry.path, entry.node);
+    }
+
+    parent->children.pushBack(node);
+    int index = parent->children.size() - 1;
+    while (index > 0 && parent->children[index - 1]->creationOrder > node->creationOrder) {
+        parent->children[index] = parent->children[index - 1];
+        --index;
+    }
+    parent->children[index] = node;
+    node->parent = parent;
+
+    pending.count = 0;
+    for (int pathIndex = 0; pathIndex < entries.size(); ++pathIndex) {
+        Node::IndexedPath& entry = entries[pathIndex];
+        entry.node->path.swap(entry.path);
+    }
+    return true;
 }
 
 StatusCode FolderTree::addEntry(const char* parentPath, const char* name,
@@ -294,7 +384,8 @@ StatusCode FolderTree::addEntry(const char* parentPath, const char* name,
     if (parent->type != EntryType::Folder) {
         return StatusCode::WrongEntryType;
     }
-    if (parent->findChild(name) != nullptr) {
+    string path = parent->childPath(name);
+    if (pathLookup_.contains(path)) {
         return StatusCode::AlreadyExists;
     }
 
@@ -303,12 +394,10 @@ StatusCode FolderTree::addEntry(const char* parentPath, const char* name,
         folder = nextFolder_;
     }
     // Own the new node locally until the parent's child array accepts it.
-    struct PendingNode {
-        Node* node;
-        ~PendingNode() { delete node; }
-    } pending{new Node(name, type, parent, folder, file, nextCreationOrder_)};
-
-    parent->children.pushBack(pending.node);
+    Node::Owner pending{new Node(name, type, nullptr, folder, file, nextCreationOrder_)};
+    if (!attachSubtree(pending.node, parent, path)) {
+        return StatusCode::AlreadyExists;
+    }
     pending.node = nullptr;
     ++nextCreationOrder_;
     if (type == EntryType::Folder) {
@@ -338,6 +427,7 @@ StatusCode FolderTree::removeEntry(const char* path) {
         return StatusCode::InvalidArgument;
     }
 
+    node->removeFromIndex(pathLookup_);
     node->parent->detachChild(node);
     delete node;
     return StatusCode::Success;
@@ -463,9 +553,10 @@ BinResult FolderTree::moveToBin(const char* path, BinID bin) {
         return result;
     }
 
-    node->appendPath(result.resultingPath);
+    result.resultingPath = node->path;
     Node* parent = node->parent;
     BinItem* item = new BinItem{bin, parent->folder, node, binHead_};
+    node->removeFromIndex(pathLookup_);
     parent->detachChild(node);
     binHead_ = item;
     lastBinId_ = bin;
@@ -511,27 +602,22 @@ BinResult FolderTree::restoreFromBin(BinID bin, const char* destination, const c
     }
 
     string newName = requestedName;
+    string newPath = parent->childPath(newName);
     int attempt = 1;
-    while (parent->findChild(newName) != nullptr) {
+    while (pathLookup_.contains(newPath)) {
         result.nameCollisionResolved = true;
         newName = restoredName(requestedName, attempt);
+        newPath = parent->childPath(newName);
         ++attempt;
     }
 
-    parent->appendPath(result.resultingPath);
-    result.resultingPath += '/';
-    result.resultingPath += newName;
-    parent->children.pushBack(node);
-
-    // Put the restored node back in creation order without moving other nodes.
-    int index = parent->children.size() - 1;
-    while (index > 0 && parent->children[index - 1]->creationOrder > node->creationOrder) {
-        parent->children[index] = parent->children[index - 1];
-        --index;
+    result.resultingPath = newPath;
+    if (!attachSubtree(node, parent, newPath)) {
+        result.status = StatusCode::AlreadyExists;
+        result.resultingPath.clear();
+        return result;
     }
-    parent->children[index] = node;
     node->name.swap(newName);
-    node->parent = parent;
     *link = item->next;
     delete item;
     return result;
@@ -561,6 +647,11 @@ DiagnosticResult FolderTree::validate() const {
     const char* problem = root_->validateSubtree(nullptr);
     if (problem != nullptr) {
         return {StatusCode::InternalError, problem};
+    }
+    int indexedCount = 0;
+    if (!root_->validatePaths(pathLookup_, indexedCount) ||
+        pathLookup_.size() != static_cast<unsigned int>(indexedCount)) {
+        return {StatusCode::InternalError, "Invalid folder path index"};
     }
 
     BinID previousId = 0;

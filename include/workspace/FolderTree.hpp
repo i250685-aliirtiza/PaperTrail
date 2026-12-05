@@ -1,5 +1,6 @@
 #pragma once
 #include "../shared/Results.hpp"
+#include "../shared/HashMap.hpp"
 
 namespace papertrail {
 
@@ -35,10 +36,12 @@ private:
     struct BinItem;
     Node* resolvePath(const char* path, StatusCode& status) const;
     StatusCode addEntry(const char* parent, const char* name, EntryType type, FileID file);
+    bool attachSubtree(Node* node, Node* parent, const std::string& path);
     BinItem** findBinItem(BinID bin);
     std::string documentPath(FileID file) const;
 
-    Node* root_;
+    Node* root_ = nullptr;
+    HashMap<std::string, Node*> pathLookup_;
     FolderID nextFolder_ = 2;
     std::uint64_t nextCreationOrder_ = 1;
     BinItem* binHead_ = nullptr;

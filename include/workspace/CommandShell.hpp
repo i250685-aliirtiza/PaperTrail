@@ -13,6 +13,14 @@ public:
     ConflictChoice resolve(const ConflictInfo& conflict) override;
     std::string formatResult(StatusCode status) const;
     Tick currentTick() const; void requestExit(); StatusCode resetForFuzz();
-private: Workspace* workspace_{}; VersionControl* versionControl_{}; ContentServices* content_{}; InvariantChecker* checker_{}; Fuzzer* fuzzer_{}; Tick tick_{}; bool exiting_{};
+private:
+    struct ScriptInput;
+    std::string prompt() const;
+    StatusCode setChecks(const std::string& option);
+    Workspace* workspace_{}; VersionControl* versionControl_{}; ContentServices* content_{}; InvariantChecker* checker_{}; Fuzzer* fuzzer_{}; Tick tick_{}; bool exiting_{};
+    ScriptInput* script_{};
+    bool checksEnabled_{};
+    int checksRun_{};
+    int checksFailed_{};
 };
 }

@@ -113,6 +113,7 @@ struct Workspace::Impl {
     static const int documentLimit = 50;
     Document* documents[documentLimit]{};
     int documentCount = 0;
+    bool historiesReleased = false;
     DynamicArray<Recycled*> bin;
 
     ~Impl() {
@@ -200,13 +201,28 @@ Workspace::Workspace(VersionControl& versionControl)
     : implementation_(new Impl), versionControl_(&versionControl) {}
 
 Workspace::~Workspace() {
-    for (int index = 0; index < implementation_->documentCount; ++index) {
-        versionControl_->releaseHistory(*implementation_->documents[index]);
-    }
+    releaseDocumentHistories();
     delete implementation_;
 }
 
 void Workspace::bindContentServices(ContentServices& content) { content_ = &content; }
+
+StatusCode Workspace::releaseDocumentHistories() {
+    Impl& data = *implementation_;
+    if (data.historiesReleased) {
+        return StatusCode::Success;
+    }
+
+    StatusCode result = StatusCode::Success;
+    for (int index = 0; index < data.documentCount; ++index) {
+        StatusCode status = versionControl_->releaseHistory(*data.documents[index]);
+        if (result == StatusCode::Success && status != StatusCode::Success) {
+            result = status;
+        }
+    }
+    data.historiesReleased = true;
+    return result;
+}
 
 ExplorerResult Workspace::createDocument(const char* parent, const char* name, Tick tick) {
     Impl& data = *implementation_;

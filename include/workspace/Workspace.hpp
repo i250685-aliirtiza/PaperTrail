@@ -5,6 +5,8 @@ namespace papertrail { class Document; class VersionControl; class ContentServic
 class Workspace { public:
     explicit Workspace(VersionControl& versionControl); ~Workspace(); Workspace(const Workspace&) = delete; Workspace& operator=(const Workspace&) = delete; Workspace(Workspace&&) = delete; Workspace& operator=(Workspace&&) = delete;
     void bindContentServices(ContentServices& content);
+    // Call during shutdown, while ContentServices is still alive.
+    StatusCode releaseDocumentHistories();
     ExplorerResult createDocument(const char* parent,const char* name,Tick tick);
     StatusCode createFolder(const char* parent,const char* name);
     ExplorerResult findDocument(const char* path) const;
