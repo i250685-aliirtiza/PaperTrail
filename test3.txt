@@ -1,0 +1,4 @@
+new demo.txt
+open demo.txt
+as ann add "hello world"
+exit

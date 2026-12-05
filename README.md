@@ -9,7 +9,21 @@
 
 ## Purpose
 
-PaperTrail is a collaborative document explorer with version control. This repository currently contains the project organization and documentation scaffold. All implementation will be written by the three student developers.
+PaperTrail is a collaborative document explorer with version control. The application is implemented as a C++17 console program with manually managed custom data structures.
+
+## Build and run
+
+Use a separate build directory so generated files remain outside the source tree.
+
+```text
+cmake -S . -B build
+cmake --build build --config Release
+build/papertrail tests/abdullah/workspace_demo.txt
+```
+
+On Windows, run `build\Release\papertrail.exe` after a Visual Studio or multi-config build. The executable accepts no argument for interactive mode or one script path for script execution.
+
+The focused checks can be built and run with `cmake --build build --target workspace_checks graph_checks`, followed by `build/workspace_checks` and `build/graph_checks` on single-config generators.
 
 ## Module ownership
 

@@ -1,0 +1,6 @@
+ls name asc
+open missing.txt
+ls name asc
+new doc0.txt
+open doc0.txt
+as ann edit 1 "edited"

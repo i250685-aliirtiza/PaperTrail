@@ -1,0 +1,1407 @@
+NATIONAL UNIVERSITY OF COMPUTER AND EMERGING SCIENCES
+
+CS2001 / DATA STRUCTURES / FALL 2026
+
+
+
+
+PaperTrail
+Team Responsibilities
+and Technical Specification
+A Collaborative Document Explorer with Version Control
+
+
+
+TEAM ALLOCATION
+
+
+
+
+Member                               Subsystem / accountable owner
+
+Abdul Rehman                         Search & Analysis Engine
+
+Ali Irtiza                           Version Control Engine
+
+Abdullah Khalil                      Workspace & Document Engine
+
+
+
+
+Document purpose. A detailed, no-code task-allocation and build specification derived from the official 25-page Paper-
+Trail final-project statement. The original project PDF governs exact behavior, transcripts, and assessment. Architectural
+recommendations in this document are team decisions, not additional instructor rules.
+
+
+
+
+TEAM OF THREE / C++ / NO STL CONTAINERS / NO IMPLEMENTATION CODE
+Contents
+1  The project, explained in plain English                                                                                      1
+   1.1 What are we actually building? . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .       1
+   1.2 A normal user’s journey . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      1
+   1.3 What the finished system should let someone do . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .           1
+   1.4 How we will know that the whole application is finished . . . . . . . . . . . . . . . . . . . . . . . . . . .            2
+2 A complete user-level simulation                                                                                              2
+   2.1 Scene 1 — Create a guide and enter twelve lines . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .          2
+   2.2 Scene 2 — Experiment with edits, inspect, then undo . . . . . . . . . . . . . . . . . . . . . . . . . . . . .            3
+   2.3 Scene 3 — Save a real revision and inspect history . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .         3
+   2.4 Scene 4 — Fork two drafts and merge them . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .           4
+   2.5 Scene 5 — Make a linked index and inspect connections . . . . . . . . . . . . . . . . . . . . . . . . . . . .            5
+   2.6 Scene 6 — Flag a word, undo it, and validate . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .         5
+3 Executive overview and boundaries                                                                                            6
+   3.1 Ownership matrix . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .       6
+   3.2 Explicit project constraints . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .   7
+4 Shared architecture and interface contracts                                                                                   7
+   4.1 Shared identity, records, and lifetime . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .     7
+   4.2 Suggested inter-module service boundaries . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .          7
+   4.3 Transaction rules (mandatory outcomes) . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .           8
+   4.4 First integration meeting decisions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .      8
+5 Abdul Rehman — Search & Analysis Engine                                                                                      9
+   5.1 Deliverable A — shared chained hash map and exact sets . . . . . . . . . . . . . . . . . . . . . . . . . . .             9
+   5.2 Deliverable B — global B+ tree inverted index . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .          9
+   5.3 Deliverable C — tokenization and search commands . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .             9
+   5.4 Deliverable D — per-commit Bloom filters . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+   5.5 Deliverable E — document similarity and top-k min-heap . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+   5.6 Deliverable F — counting Bloom blocklist . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 10
+   5.7 Deliverable G — false-positive experiment and report input . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+   5.8 Interfaces, handoffs, and acceptance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+6 Ali Irtiza — Version Control Engine                                                                                          11
+   6.1 Deliverable A — immutable operation model and staging queues . . . . . . . . . . . . . . . . . . . . . . 12
+   6.2 Deliverable B — save and discard . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+   6.3 Deliverable C — commit DAG and reference counting . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+   6.4 Deliverable D — history, reconstruction and ancestry . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+   6.5 Deliverable E — fork semantics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 13
+   6.6 Deliverable F — atomic merge and conflict-resolution engine . . . . . . . . . . . . . . . . . . . . . . . . . 13
+   6.7 Merge decision table for implementation tests . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+   6.8 Interfaces, handoffs, and acceptance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+7 Abdullah Khalil — Workspace & Document Engine                                                                               15
+   7.1 Deliverable A — N-ary folder explorer and path table . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+   7.2 Deliverable B — command shell, scripts and presentation rules . . . . . . . . . . . . . . . . . . . . . . . . 15
+   7.3 Deliverable C — metadata, listing, stars and stable sorting . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+   7.4 Deliverable D — recycle bin, restore and permanent deletion . . . . . . . . . . . . . . . . . . . . . . . . . 16
+   7.5 Deliverable E — order-statistic AVL tree and LineID map . . . . . . . . . . . . . . . . . . . . . . . . . . . 16
+   7.6 Deliverable F — text editing, authors and document display . . . . . . . . . . . . . . . . . . . . . . . . . 16
+   7.7 Deliverable G — saved-text link graph and BFS . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+   7.8 Deliverable H — embed graph, iterative DFS and expansion . . . . . . . . . . . . . . . . . . . . . . . . . 17
+   7.9 Interfaces, handoffs, and acceptance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+8 Integration work plan and milestone gates                                                                                   18
+   8.1 Integration scenarios to run end-to-end . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 18
+   8.2 Invariant checker and fuzzer ownership . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+   8.3 Cross-module change review protocol . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+9 Test suite and exact-output verification                                                                                    20
+   9.1 Output obligations that must be compared character-for-character . . . . . . . . . . . . . . . . . . . . . . 20
+10 Report, submission and complexity ownership                                                                                21
+   10.1 Complexity targets explicitly required by the instructor . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+   10.2 Written submission deliverables . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+   10.3 Viva-readiness: what each person must be able to explain . . . . . . . . . . . . . . . . . . . . . . . . . . . 21
+11 Open questions for the course staff (do not guess)                                                                         22
+12 Final sign-off sheet                                                                                                       22
+
+
+                                                                i
+CS2001 / PAPERTRAIL                                                                        TEAM TECHNICAL SPECIFICATION
+
+
+
+
+1       The project, explained in plain English
+
+1.1     What are we actually building?
+Think of PaperTrail as a small, offline combination of a folder explorer, a text editor, a version-history tool,
+and a document search engine. A person launches one terminal application and types commands to create
+folders, open text documents, and manage their contents. The program remembers the order of the lines,
+who last wrote each line, and which changes have or have not been saved.
+It is not a graphical editor, a real-time collaboration website, or an online Git service. There is no mouse-
+driven interface and no typing inside a document as in Word. Instead, a user enters whole-line commands
+such as as alice add "Hello.", as bob edit 2 "Updated sentence.", and save. The names alice and
+bob represent authors recorded by the program; they are not separate logged-in users.
+
+The final experience in one sentence. A user can create a collection of linked text documents, make and undo line edits,
+preserve named versions, branch and merge alternative drafts, search the collection, investigate links, detect similar
+content and receive blocked-word warnings—all from one deterministic command-driven program.
+
+
+
+
+1.2      A normal user’s journey
+Imagine three classmates maintaining course notes. One creates guide.txt, enters a dozen short lines, and
+saves the first version. A second person changes a few lines; the document immediately displays those
+changes, but they can still be discarded. The team then saves a genuine revision, forks the guide into a
+review copy, edits the review copy independently, and eventually merges the reviewer’s changes back into
+the original. At any point they can inspect earlier versions instead of losing the history.
+The same program also understands that documents may refer to one another. A separate index.txt can
+contain [[guide.txt]] as a link or {{embed:guide.txt}} as embedded content. The user can find which
+documents point to the guide, discover documents reachable through links, and see included text when
+displaying an embed. Search looks through saved document text. Similarity compares current working text,
+and blocked-word warnings appear during editing. These differences are deliberate features, not accidental
+inconsistencies.
+
+
+1.3      What the finished system should let someone do
+
+    User-facing capability       What it means in everyday language
+
+    Organise                     Create nested folders and documents; navigate paths; list, sort, star, remove, restore
+                                 and permanently delete items.
+    Write and inspect            Add, insert, edit and delete entire lines; view numbered lines and their last authors;
+                                 count each author’s contribution.
+    Save or undo                 Keep unfinished edits visible until save, or roll them back with discard; never
+                                 confuse an unsaved change with an archived version.
+    Review history               List saved commits and inspect the text as it existed in an earlier commit without
+                                 changing today’s document.
+    Branch and merge             Fork a saved document into a separate draft; let the drafts diverge; bring changes
+                                 back together, asking the user to resolve true conflicts.
+    Find information             Search for exact words or prefixes across saved documents using the required index
+                                 and filters.
+    Follow references            Recognise saved [[links]], show backlinks, find related documents and report
+                                 broken references.
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                  1 / 22
+CS2001 / PAPERTRAIL                                                                    TEAM TECHNICAL SPECIFICATION
+
+
+
+
+  User-facing capability        What it means in everyday language
+
+  Embed safely                  Display another document inside the current document, while rejecting embed
+                                cycles that would make expansion loop forever.
+  Check text quality            Compare documents for similarity, maintain a blocked-word list and warn about
+                                blocked words in edited text.
+  Prove reliability             Run scripted sessions, invariants, deterministic fuzz tests and memory checks; pro-
+                                duce the required complexity and filter-experiment report.
+
+
+
+1.4    How we will know that the whole application is finished
+A complete PaperTrail is more than a menu that recognises commands. The result of each command must
+remain correct across the entire application. If a saved line changes, the displayed text, version history, search
+index, link graph and other saved-text services must agree. If a user discards an edit, the working document
+must return to its prior state without introducing a fictitious saved version. If a merge is rejected, the original
+state must survive unchanged. Everything allocated by the program must eventually be released.
+
+
+
+
+2       A complete user-level simulation
+Read this like a product demonstration, not a program trace. The boxes contain commands an ordinary
+PaperTrail user types (or places in a script file). They are not C++ code or algorithm pseudocode. The
+descriptions and inspection tables after each box explain the visible outcome. This is one coherent illustrative
+session on an initially empty workspace; the official project statement remains the authority for exact prompt
+spacing, messages and transcripts.
+
+
+2.1    Scene 1 — Create a guide and enter twelve lines
+The user organises a course folder, opens a new document, enters twelve lines, inspects the working draft,
+and saves it.
+
+
+  mkdir course
+  cd course
+  new guide.txt
+  open guide.txt
+  as alice add "Data structures organise information."
+  as alice add "Arrays store values in order."
+  as alice add "Stacks remove the most recent item."
+  as alice add "Queues remove the oldest item."
+  as alice add "AVL trees keep heights balanced."
+  as alice add "B plus trees support prefix search."
+  as alice add "Graphs connect documents by links."
+  as alice add "BFS explores nearby links first."
+  as alice add "DFS helps detect embed cycles."
+  as alice add "Bloom filters may return false positives."
+  as alice add "Version control preserves edit history."
+  as alice add "Team reviews make changes safer."
+  show
+  authors
+  save
+
+
+
+
+What the user should observe. Before the save, show displays twelve numbered lines, all attributed to Alice,
+with twelve staged edits. After the save, the content is preserved in a commit and the staged count becomes
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                              2 / 22
+CS2001 / PAPERTRAIL                                                                     TEAM TECHNICAL SPECIFICATION
+
+
+
+
+zero. Because this is the first document in a fresh run, its root is c1 and the first save creates c2. Its original
+lines have IDs L1 through L12; those identities persist even if their displayed line positions later change.
+
+Mental picture: You have written the first draft of a twelve-line notebook page and pressed Save. PaperTrail now knows
+what that initial version looked like, not just what is currently on screen.
+
+
+
+
+2.2     Scene 2 — Experiment with edits, inspect, then undo
+Bob temporarily rewrites a line, inserts a new line between existing lines, and removes an older line. He can
+inspect all three edits before deciding whether to retain them.
+
+
+  as bob edit 10 "Bloom filters are compact probabilistic filters."
+  as bob insert 11 "A filter may say probably present."
+  as bob delete 4
+  show
+  search compact
+  discard
+  show
+
+
+
+
+What changes in the visible document? After those three commands, it still has twelve lines: one line was
+inserted and another removed. The changed Bloom-filter sentence is now at line 9 because deleting the old
+fourth line shifts later lines upward. The newly inserted sentence occupies line 10. Bob’s edits are visible
+immediately and the staged count is three.
+What does not change yet? search compact finds no saved occurrence of compact, because the edited
+wording has not been saved. discard reverses all three staged operations, restoring the twelve original lines,
+original authors and zero staged operations. The temporary new line received L13; that ID is not reused even
+after discard.
+
+
+2.3     Scene 3 — Save a real revision and inspect history
+The team decides on a different permanent revision and saves it.
+
+
+  as bob edit 10 "Bloom filters may report false positives."
+  save
+  search report
+  log
+
+
+
+
+The revised tenth line is now saved in c3; the exact-word search can locate report in the saved guide, and log
+includes both saved revisions. The word return from the original tenth line is no longer part of that line’s
+saved text. An older version still exists and can be viewed separately.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                               3 / 22
+CS2001 / PAPERTRAIL                                                                 TEAM TECHNICAL SPECIFICATION
+
+
+
+
+2.4     Scene 4 — Fork two drafts and merge them
+The reviewer creates a second document based on the guide’s saved version, alters its ending, and saves.
+Meanwhile, Alice adds a different ending to the original. Both drafts therefore have a shared past but
+different recent changes.
+On the review branch:
+
+  fork guide.txt guide_review.txt
+  open guide_review.txt
+  as carol edit 12 "Peer review improves the final document."
+  as carol add "Merge verified changes into the main guide."
+  save
+
+
+
+Back on the original branch, compare history and merge:
+
+
+  open guide.txt
+  as alice add "The report explains complexity bounds."
+  save
+  common guide.txt guide_review.txt
+  view c3
+  merge guide_review.txt into guide.txt
+  show
+
+
+
+
+Expected observations: common identifies c3 as the most recent shared version. view c3 shows the guide
+before the two branches diverged, without altering the current draft. The merge has no true edit conflict:
+Carol changed old line 12, while Alice merely appended a new line. The merged guide has fourteen lines:
+the twelve-line base, Carol’s newly appended line, and Alice’s newly appended line. Carol’s revision replaces
+the original wording of line 12.
+
+ Line             End of the merged guide: visible content                            Last author
+
+ 10               Bloom filters may report false positives.                           bob
+ 11               Version control preserves edit history.                             alice
+ 12               Peer review improves the final document.                            carol
+ 13               Merge verified changes into the main guide.                         carol
+ 14               The report explains complexity bounds.                              alice
+
+
+
+This example also demonstrates why a line number and a LineID are different: the reviewer-created line has
+L14, while the line Alice added on the original branch has L15. When the merge inserts the reviewer line
+after its anchor, it appears before Alice’s line, even though it was incorporated later. A real conflicting edit
+on the same shared line would instead pause and ask keep, take or abort.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                         4 / 22
+CS2001 / PAPERTRAIL                                                                   TEAM TECHNICAL SPECIFICATION
+
+
+
+
+2.5     Scene 5 — Make a linked index and inspect connections
+The team creates another document that points readers to the guide. It then adds a live embed, so displaying
+the index includes the guide text underneath the embed line.
+Create and follow a saved link:
+
+  new index.txt
+  open index.txt
+  as alice add "See [[guide.txt]] for the full guide."
+  as alice add "Updates are recorded in version history."
+  save
+  related 1
+
+
+
+Embed the guide, then inspect backlinks and search:
+
+  as alice embed guide.txt
+  save
+  show
+  open guide.txt
+  backlinks
+  search bloom
+  similar 2 80
+
+
+
+Expected observations: From index.txt, related 1 can find guide.txt through its saved link. After the
+embed is saved, show on the index expands the guide’s text beneath its embed line. When the user opens
+guide.txt, backlinks lists index.txt. Searching bloom finds the saved guide and its review fork; similar 2
+80 compares the current document texts and reports qualifying similar pairs, if their calculated scores meet
+the threshold. The actual estimates and percentages must be computed, not guessed from this walkthrough.
+
+
+2.6     Scene 6 — Flag a word, undo it, and validate
+Finally, the user maintains a prohibited-word list and checks how editing behaves under a warning without
+committing the unwanted line.
+
+  block unsafe
+  as alice add "Unsafe material needs review."
+  show
+  blocked
+  discard
+  unblock unsafe
+  check on
+  check off
+  fptest bloom 640 7 64
+  exit
+
+
+
+The added line is visible immediately and triggers a nonfatal blocked-word warning. The working guide’s
+status counts a line containing a blocked word. discard removes that unsaved line; unblock updates the
+blocklist. The remaining commands demonstrate invariant checking, a false-positive experiment and clean
+shutdown. The allocation report at exit must show zero live allocations; exact allocation counts depend on
+the team’s implementation.
+
+Why we begin the document with this simulation. Every command above should feel like a feature of one connected
+product. The rest of this specification explains which team member must build the underlying capability, what
+boundaries they must respect, and how to prove the combined behavior is correct. No member should build an isolated
+data structure without understanding the user-visible command it supports.
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                            5 / 22
+CS2001 / PAPERTRAIL                                                                          TEAM TECHNICAL SPECIFICATION
+
+
+
+
+3       Executive overview and boundaries
+PaperTrail is a single-process, single-threaded, in-memory C++ console application. Users manage a folder
+tree and text documents, stage line-level operations, save commits, fork documents, merge branches with
+conflict resolution, search saved text, traverse document links and embeds, compare documents for similarity,
+and flag blocked words. Its core assessment is correct interplay among hand-built data structures—not an
+attractive user interface.
+
+THE THREE SYSTEM STATES THAT MUST NOT BE CONFUSED
+
+
+State                     What belongs in it                                 When it changes
+
+Working document          Order-statistic AVL and LineID lookup;             Immediately on edit and on discard
+                          visible line contents, last author
+Saved history             Commit DAG, immutable operation queues,            On save, successful merge, new document or
+                          document head, version metadata                    fork
+Saved derived views       Global B+ index; commit Bloom filters; link        On save, successful merge, fork, removal,
+                          graph; embed graph                                 restore, permanent deletion
+
+
+
+Working-text consumers are show, authors, blocked-word checks and similarity. Search and both document
+graphs follow saved text. For example, an unsaved word may appear in show but must not become searchable
+until saved. Binned documents are excluded from live queries and remain counted against the 50-document
+cap until permanently deleted.
+
+
+3.1     Ownership matrix
+
+Requirement / foundation                            Accountable owner              Consumes / cooperates
+
+Folders, paths, file state, breadcrumb, console,    Abdullah Khalil                Ali and Abdul use FileID/path
+scripts                                                                            services
+Order-statistic AVL, line creation, authors, show   Abdullah Khalil                Ali replays/inverts operations; Abdul
+                                                                                   reads lines
+Link graph, embed graph, BFS/DFS                    Abdullah Khalil                Ali calls validation/publish on save
+                                                                                   and merge
+Staging, commits, history, view, fork, merge        Ali Irtiza                     Abdullah supplies tree operations;
+                                                                                   Abdul updates derived search
+Tokenization, B+ tree, postings, saved search       Abdul Rehman                   Receives saved operation deltas and
+                                                                                   FileID events
+Bloom filters, similarity, blocklist, min-heap      Abdul Rehman                   Ali owns commit lifecycle; Abdullah
+                                                                                   supplies working text
+Shared dynamic array and stable sort                Abdullah Khalil                All modules
+Shared hash map and exact-set facility              Abdul Rehman                   All modules
+Shared ring queue and stack                         Ali Irtiza (queue);            All modules
+                                                    Abdullah Khalil (stack)
+Global allocator, checker, fuzzer, whole-system     Joint (one integration         Each owner validates own invariants
+scripts                                             branch)
+
+
+
+Recommended ownership rule: one module has one maintainer, but every cross-module change requires review by its
+consumer. “Joint” means jointly designed and reviewed, not three people independently editing the same file.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                   6 / 22
+CS2001 / PAPERTRAIL                                                                         TEAM TECHNICAL SPECIFICATION
+
+
+
+
+3.2     Explicit project constraints
+    C++ only; manual allocation and deallocation; no STL containers, STL algorithms or smart pointers.
+    std::string and iostream are permitted.
+    At most 50 documents across live workspace and recycle bin; at most 5,000 lines per document. A failed
+    limit check changes nothing.
+    One thread and process; console standard input/output, with file reads only for running scripts; no
+    sockets, networking, operating-system facilities, raw terminal control, or colors.
+    File/folder names: 1–32 allowed characters (English letters, digits, period, underscore, hyphen); case-
+    sensitive and unique per folder. Authors: 1–16 letters/digits. Line text: 0–200 characters, double-quoted
+    in commands.
+    Monotonic, never-reused FileIDs (F1…), CommitIDs (c1…), and global LineIDs (L1…); deterministic
+    timestamp ticks and deterministic tie-breaking.
+    Tracked allocation/deallocation must report zero live allocations at exit; compiler output must contain
+    no errors or warnings.
+    Outputs, confirmation lines, and prescribed error strings must match the original project examples and
+    Section 5.13 exactly.
+
+
+
+
+4       Shared architecture and interface contracts
+These are design agreements to finalize before implementation; they are not instructions to use any particular
+class layout. Interfaces should expose data and operations, not another subsystem’s internal node pointers,
+unless the team formally agrees on ownership and lifetime guarantees.
+
+
+4.1    Shared identity, records, and lifetime
+    File identity: every document has one stable FileID even if its location or displayed path changes.
+    Live/binned state must be independently queryable.
+    Line identity: each new line receives a global 64-bit LineID; document forks keep existing LineIDs. New
+    insertions must receive fresh IDs. Public operations target LineIDs once line numbers are resolved.
+    Commit identity: Ali allocates a monotonic CommitID; roots have depth 0 and no operations; all commits
+    are discoverable by ID while reachable.
+    Document state should expose a working-text view, the current head, staged operation count, saved-text
+    access when needed, last-modified tick, paths and lifecycle state.
+    Commit objects are jointly specified: Ali controls DAG lifetime, parent links, op queues and reference
+    counts; Abdul controls construction/querying of the commit Bloom filter field.
+    Every heap, tree, queue, map, posting list, and graph entry has one explicit allocator/deallocator owner.
+    Cross-module references must never outlive their owner.
+
+
+4.2     Suggested inter-module service boundaries
+
+Producer              Service promised to others                                       Consumer / trigger
+
+Abdullah              Resolve live FileID/path, enumerate documents, get               Ali for replay, merge and fork;
+                      saved/working lines, select/rank by LineID, insert/edit/delete   Abdul for index, warnings and
+                      on a tree or temporary copy, clone/free tree                     similarity
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                  7 / 22
+CS2001 / PAPERTRAIL                                                                         TEAM TECHNICAL SPECIFICATION
+
+
+
+
+Producer              Service promised to others                                      Consumer / trigger
+
+Ali                   Read head and immutable operation queues; create/retire         Abdullah for graph rebuild;
+                      commits; query LCA; publish save/merge and fork events;         Abdul for postings and filters
+                      replay saved text
+Abdul                 Tokenize raw line; add/remove saved-text posting deltas;        Abdullah on line edits and
+                      prepare commit filter; query search; inspect blocklist;         display; Ali on save, merge and
+                      similarity; shared exact hash set                               tests
+Shared                Validate command, advance tick, coordinate success/abort,       All commands and all modules
+integration layer     print canonical output; enable checker; scripted replay
+
+
+
+4.3       Transaction rules (mandatory outcomes)
+
+Event                 Working state                Saved history                  Saved derived state
+
+Add / insert /        Changes immediately;         No new commit yet              No index or graph update; blocklist
+edit / delete         stage one op                                                can warn immediately
+Discard               Reverse staged ops in        Head unchanged                 Do not touch index, filters or graphs
+                      reverse order
+Save success          Keep current text; clear     Create immutable commit        Apply token-posting deltas; build
+                      staged queue                 and advance head               filter; update links/embeds;
+                                                                                  last-modified tick
+Save rejected         Keep staged edits            No new published commit        No partially published index, filter or
+                      unchanged                                                   graph mutation
+Fork                  Deep-copy source at          Share head with correct        Create postings/edges for new FileID
+                      HEAD, not unsaved text       reference counts
+Merge success         Publish validated working    Two-parent merge commit;       Synchronize all saved derived views
+                      copy                         applied ops only               once
+Merge                 Original target unchanged    No new published commit        No leaked tentative index or graph
+abort/failure                                                                     changes
+Remove / restore      Move/detach/reattach/free    Preserve or release            Hide/heal/purge graph edges and
+/ emptybin            documents as specified       commits appropriately          postings per lifecycle
+
+
+
+4.4       First integration meeting decisions
+      Agree on which layer owns canonical error rendering, command parsing, tick advancement and script
+      execution; recommended: Abdullah owns shell, with all three reviewing command syntax.
+      Agree on a standard success/failure result and an all-or-nothing update protocol so a rejection cannot
+      leave one subsystem ahead of another.
+      Agree whether modules exchange operation records, a validated saved-text snapshot, or both; saved-text
+      rebuilds may be useful for checker comparisons.
+      Write a data/lifetime contract for temporary trees created by view and merge: who allocates, who swaps
+      ownership, who frees on exit or abort.
+      Agree on explicit ordering guarantees: children in creation order, hash collision chains with tail insertion,
+      graph edges in first-created order, postings sorted by FileID then LineID.
+      Create shared acceptance scripts before implementation rather than retrofitting interfaces after each
+      module is finished.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                    8 / 22
+CS2001 / PAPERTRAIL                                                                  TEAM TECHNICAL SPECIFICATION
+
+
+
+
+5      Abdul Rehman — Search & Analysis Engine
+Module objective: provide exact saved-text retrieval, efficient prefix search, probabilistic prefilters, editable
+blocked-word checks, similarity ranking, and the shared hash-map foundation. Own all indexing and filter
+invariants. Do not own the directory tree, text editing, or commit-parent logic.
+
+
+5.1    Deliverable A — shared chained hash map and exact sets
+    Build a manual separate-chaining hash table that accepts integer and string keys where needed. Append
+    new colliding entries at the end of a bucket chain.
+    When load factor becomes strictly greater than 0.75 after insertion, double bucket count and reinsert all
+    entries. Exactly 0.75 must not trigger growth.
+    Provide the integer hashing and FNV-1a string hashing specified in Section 3.3; handle 32-bit overflow
+    behavior deterministically.
+    Provide insert/find/remove, ownership-safe clear/destruction, and an exact-set mode needed for blocked
+    tokens, shingles, merge touched sets and related operations.
+    Unit-test collisions, rehash thresholds, removals, duplicate keys, empty maps, cleanup and reuse across
+    multiple consumers.
+
+
+5.2     Deliverable B — global B tree inverted index
+    Build one global B+ tree whose key is a lowercase token and whose value is a posting list of (FileID,
+    LineID), sorted by FileID and then LineID.
+    The B+ order m is a compile-time constant, at least 3. Enforce internal-node maximum m children
+    / m−1 keys and minimum ceil(m/2) children (root exception); leaf maximum m−1 and minimum
+    ceil((m−1)/2) keys.
+    Maintain linked leaves for lower-bound lookup and prefix range scans. Split leaves by copying the new
+    right leaf’s first key upward; split internal nodes by moving up the median separator.
+    Implement deletion of postings and removal of a token key when its posting list becomes empty; handle
+    borrow, merge, recursive parent underflow and root shrink correctly.
+    A line contributes no more than one posting for a distinct token, even if it repeats the token. A posting
+    cannot duplicate an identical (FileID, LineID) pair.
+    On save/merge: InsertLine adds tokens; DeleteLine removes old tokens; EditLine removes old-only
+    tokens and adds new-only tokens. Unchanged token membership must retain its posting.
+    On fork create postings for the new FileID from saved source text. Binned documents are filtered out
+    when searching. On emptybin permanently purge deleted documents’ postings (a leaf-link scan is
+    allowed).
+    Test all order-3 split/borrow/merge shapes and verify search correctness before using a larger order.
+
+
+5.3     Deliverable C — tokenization and search commands
+    Single canonical tokenizer shared by indexing, similarity and blocklist: maximal runs of ASCII A–Z/a–z
+    and digits, lowercased; all other bytes/characters act as separators. Repeats are preserved at tokenizer
+    level.
+    Exact query: search with one alphanumeric word, lowercase it; test each live document head’s Bloom
+    filter, then inspect B+ postings only for documents whose filter passed; print live results in FileID/LineID
+    order.
+    Resolve result line numbers with Abdullah’s LineID-to-node map and AVL rank. If a line disappeared
+    from working text due to an unsaved delete, suppress its saved posting in the printed results.
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                          9 / 22
+CS2001 / PAPERTRAIL                                                                  TEAM TECHNICAL SPECIFICATION
+
+
+
+
+   Prefix query: one or more valid token characters followed by a single final asterisk. Skip Bloom filters,
+   start from the first B+ leaf key not less than the prefix, traverse linked leaves while the prefix matches,
+   merge postings and remove duplicates.
+   Honor current exact output formatting: per-match document/line/author/text; summary counts; bloom
+   pass counts for exact search; “bloom: skipped for prefix queries” for prefix search; “no matches” and
+   malformed-query wording.
+   Test zero-hit, single-hit, duplicate tokens in a line, same token in multiple documents, saved-versus-staged
+   edits, staged deletes, forked LineIDs, bin suppression, prefix overlaps and posting de-duplication.
+
+
+5.4     Deliverable D — per-commit Bloom filters
+   Each commit carries a Bloom filter for tokens that may exist in its saved state; default size 4 KB and k=3,
+   with parameters configurable as specified.
+   Use the specified double hashing: h1=FNV-1a(token), h2=djb2(token) with the low bit forced to 1, and
+   positions (h1+i×h2) modulo m using 64-bit arithmetic.
+   Normal commit: copy its first parent’s filter and add tokens from InsertLine text and new EditLine text.
+   Deletion does not remove bits; stale true answers are acceptable.
+   Merge commit: bitwise OR the two parent filters and add tokens from applied operations. Fork shares
+   its head filter with its commit; it does not create a redundant copy.
+   Guarantee no false negatives against saved text. Use filter results as a prefilter only; authoritative matches
+   still come from the B+ index.
+   Coordinate filter lifetime with Ali’s commit reference-count cascade; independently verify OR, copy,
+   query and cleanup.
+
+
+5.5     Deliverable E — document similarity and top-k min-heap
+   Implement similar k [percent] using current working text of every live, non-empty document. Default
+   threshold is 80%; compare pairs in increasing FileID order, A before B, with A<B (at most 1,225 pairs for
+   50 documents).
+   Concatenate tokens across document lines, construct all adjacent 3-token shingles including those cross-
+   ing line boundaries, then retain distinct shingles in an exact hash set.
+   Skip documents that have fewer than three tokens / no shingles. For each eligible document build a
+   shingle Bloom filter with m=10×(distinct shingle count) bits and k=7 hashes.
+   For A and B calculate both directional containment estimates using the other document’s Bloom filter,
+   and both exact containments using the other document’s exact set. For each pair take the larger direction
+   separately for estimated and exact scores.
+   Keep the k largest estimated scores at or above the requested threshold in a bounded min-heap. Replace
+   the root only for a strictly larger score; preserve encounter order in ties via visit number.
+   Print sorted descending report, rank, pair labels, Bloom estimate, exact value and “fork-related (LCA
+   cN)” when Ali reports a shared commit ancestor; round percentages to nearest integer with halves up.
+   When no eligible pair reaches the threshold, print the exact one-line no-pairs message including threshold.
+   Test containment asymmetry, same-content forks, duplicate shingles, staged edits and ties.
+
+
+5.6     Deliverable F — counting Bloom blocklist
+   Keep blocked words in an exact hash set plus a counting Bloom filter; default m=1,024 counters and k=3.
+   Values range 0 to 15 (4-bit semantics).
+   block validates one alphanumeric word and lowercases it; duplicates are rejected. Increment each hashed
+   counter with saturation at 15.
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                         10 / 22
+CS2001 / PAPERTRAIL                                                                          TEAM TECHNICAL SPECIFICATION
+
+
+
+
+    unblock requires membership in the exact set and decrements non-saturated counters only; a counter
+    already at 15 must remain 15 to prevent false negatives.
+    For each checked token, if any counter is zero skip the exact-set lookup and increment a cumulative “exact
+    lookups avoided” counter; otherwise consult the exact set.
+    Immediately check new or changed working lines, and lines applied by merge; issue nonfatal per-line
+    warnings with exact word and current line number. In show status report number of lines containing at
+    least one blocked token.
+    blocked prints all blocked words alphabetically using the team’s own stable sort, then total avoided
+    lookups. Test case folding, whole tokens only, saturation, removal, no false negatives, and multiple
+    blocked words per line.
+
+
+5.7     Deliverable G — false-positive experiment and report input
+    Implement fptest bloom m k n and fptest counting m k n, creating synthetic inserted words w0…w(n−1)
+    and querying 10,000 never-inserted words x0…x9999.
+    Report measured positive count / 10,000 alongside predicted probability (1−exp(−kn/m))^k, formatted
+    as required; counting variant additionally reports saturated counter count.
+    Conduct the official report experiment with at least three different filter sizes; preserve actual results,
+    parameters, rates, and a short scientific explanation of observed differences.
+    Supply written justification for B+ search, Bloom query and similarity complexity; contribute structural
+    validation to check on/off.
+
+
+5.8     Interfaces, handoffs, and acceptance
+
+Receives                                                       Provides
+
+From Abdullah: live FileID list, working lines, saved lines,   To Abdullah: tokenization; blocked-token checking and
+rank(LineID), lifecycle state                                  warning facts; exact-set/hash-map service
+From Ali: saved operation batches, commit parents/heads, To Ali: immutable commit-filter creation, index
+merge/fork completion and deletion callbacks             publish/retract, similarity LCA information as consumer
+From shell: search, similar, block, unblock, blocked, fptest   To shell: deterministic printable results, or structured
+requests                                                       outcomes for canonical formatting
+
+
+Acceptance checklist — Abdul Rehman
+
+    All search results match saved-index semantics, never accidental unsaved indexing.
+    B+ tree occupancy, separator keys, leaf links, posting ordering and delete rebalance stay valid after long
+    mixed edits.
+    Shingle containment, top-k ties, Bloom estimate and exact percentage are independently testable and
+    repeatable.
+    Counting Bloom never produces a false negative for an actually blocked word, including at saturation.
+    False-positive experiments and complexity evidence are ready for the report;                               no leaked
+    search/index/filter nodes.
+
+
+
+
+6       Ali Irtiza — Version Control Engine
+Module objective: implement the operation-based history and branching system, including atomic
+save/discard/merge behavior and safe commit lifetime. Ali owns version semantics, not the editor’s AVL
+rotation code or the B+ tree’s internal operations.
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                    11 / 22
+CS2001 / PAPERTRAIL                                                              TEAM TECHNICAL SPECIFICATION
+
+
+
+
+6.1    Deliverable A — immutable operation model and staging queues
+   Define the three operations: InsertLine(newLineID, anchorLineID, text, author); DeleteLine(lineID,
+   prevLineID, oldText, oldAuthor); EditLine(lineID, oldText, newText, oldAuthor, author).
+   Use LineIDs, never volatile line numbers, in every recorded operation. Abdullah resolves command
+   positions with AVL select before constructing a record.
+   Each operation must preserve enough before-state to invert it. Insert inverses to delete; delete restores
+   the LineID and previous anchor/text/author; edit restores the old text and old author.
+   Provide a hand-built growable ring queue supporting push, pop, get(i), size, and automatic doubling;
+   staging and commits use indexed immutable iteration, not destructive popping.
+   Every successful line edit is applied immediately by Abdullah and added to the current document’s
+   staging queue; the “staged Operation(LineID)” confirmation is output once.
+   The queue must survive changing the open document or current folder; it belongs to its document, not
+   the shell session.
+
+
+6.2     Deliverable B — save and discard
+   save with an empty staging queue prints “nothing to save” and makes no commit; discard when empty
+   prints “nothing to discard.”
+   Successful save creates an immutable commit whose parent1 is the old head, whose depth increments,
+   whose timestamp is the command tick, and whose op queue is the staged batch.
+   Coordinate first with Abdullah to check tentative embed-edge validity and line constraints; coordinate
+   with Abdul to prepare index deltas and the commit Bloom filter. If any validation fails, saved state must
+   remain unmodified and staged operations stay queued.
+   On successful publication advance the document head, update reference counts, publish associated
+   index/graph/filter changes, set last-modified tick, and clear the staging queue.
+   discard walks the queued operations backwards and applies inverses to the working AVL, then empties
+   the queue. It must never update the index or saved graphs because no saved text changed.
+   cd/open do not implicitly save or discard; exit does not implicitly save.
+
+
+6.3     Deliverable C — commit DAG and reference counting
+   Create one root commit for each new, independently created document: no operations, depth 0, no parent;
+   a fork reuses its source head instead of making a new root.
+   Each commit stores CommitID, parent1, optional parent2, tick, depth, immutable operation queue, Bloom
+   filter and reference count.
+   Depth is 1 + maximum parent depth for merge commits; otherwise parent depth + 1. A global map
+   resolves CommitID to a live commit pointer.
+   Reference count equals child-commit references plus document-head references. Fork increments the
+   shared head’s count; publishing a new head moves the head reference to its new commit.
+   When a count reaches zero, free the commit, its owned immutable queue and filter, then decrement parent
+   counts recursively/cascading until all newly unreachable ancestors are released.
+   Never free a parent still needed by another branch or child. Validate DAG acyclicity, depth consistency
+   and counts in the invariant checker.
+
+
+6.4     Deliverable D — history, reconstruction and ancestry
+   log displays the first-parent chain from current head toward root, with commit ID, tick, depth, operation
+   count, author list, and merged parent indication where applicable.
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                     12 / 22
+CS2001 / PAPERTRAIL                                                                TEAM TECHNICAL SPECIFICATION
+
+
+
+
+   view cN must accept only a commit on the current document’s first-parent history. Reconstruct read-only
+   text by walking first parents to root, pushing on a stack, then replaying immutable queues oldest-first onto
+   a fresh empty AVL tree.
+   view must not change working text, stage operations, current head, index, graphs or last-modified tick.
+   Release its temporary AVL and line lookup completely.
+   common doc1 doc2 traverses all parent edges of both heads. Use per-traversal stamping; choose the
+   deepest common ancestor, resolving equal depth by lowest CommitID.
+   Report both documents’ ahead counts as commits reachable from one head but not the other; unrelated
+   independently created histories report the exact error.
+   Provide a reusable ancestry query to merge, similarity-related notes, and invariant checking; visited
+   stamps cannot accidentally persist between independent queries.
+
+
+6.5     Deliverable E — fork semantics
+   fork source newName requires no staged changes on the source, a unique name in its folder and room
+   under the 50-document limit.
+   Ask Abdullah to create a new FileID and deep-copy the source’s AVL state at its HEAD, preserving every
+   existing LineID and its author. Do not fork unsaved working changes.
+   Share the source head commit and increase its reference count; do not duplicate the DAG. The two
+   documents then have independent working text and staging queues.
+   Ask Abdul to populate index postings for the new FileID; ask Abdullah to populate links/embeds and
+   resolve names. Print exact fork confirmation.
+   Test branching followed by different edits, simultaneous heads, LineID reuse across the two branches and
+   correct reference counts after one branch is permanently deleted.
+
+
+6.6     Deliverable F — atomic merge and conflict-resolution engine
+This is the highest coordination-risk feature. Implement against a disposable copy of the target document;
+none of the original target’s pointers, head, staging, indexes or graphs may change until the whole merge is
+validated.
+
+   Merge syntax is incoming into current target; reject a self-merge, binned document, either branch with
+   staged changes, unrelated histories, or resulting text that exceeds 5,000 lines.
+   Find the LCA. If the incoming head is already an ancestor of target head, print “already up to date” and
+   stop without a commit.
+   Collect incoming commits along first-parent links until a commit that is any ancestor of the target head,
+   then replay those commits oldest-first. Read each immutable op queue by index; do not consume it.
+   Collect the target touched LineID set from EditLine and DeleteLine operations along target first-parent
+   history until encountering an ancestor of the incoming head.
+   Apply the exact InsertLine, DeleteLine and EditLine resolution rules in Section 5.6. Insert with a missing
+   anchor appends and emits a note; duplicate LineIDs or already-deleted lines may skip.
+   For conflicts show target and incoming representations and ask one answer line: keep, take or abort.
+   Reject invalid responses and prompt again; answers to merge prompts do not consume a clock tick.
+   Remember each LineID’s keep/take decision for later incoming ops on that same ID. Delete-versus-edit
+   “take” must restore the missing line after the prior anchor if available, otherwise append.
+   Record in the merge commit only the operations actually applied, including restored lines. For invert-
+   ibility, capture old text/author from the working copy at replay time, not merely the incoming source
+   operation.
+   Validate embed-cycle creation in the resulting saved text with Abdullah before publication; on cycle or
+   limit failure abort, free temporary structures, and leave every original subsystem unchanged.
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                       13 / 22
+CS2001 / PAPERTRAIL                                                                          TEAM TECHNICAL SPECIFICATION
+
+
+
+
+   On success publish the copy, create a commit with parent1=old target head and parent2=incoming head,
+   depth=max(parent depths)+1, and a Bloom filter built by Abdul using OR of both parent filters plus
+   applied text.
+    Produce exact applied/skipped/kept/noted counters; preserve the order-specific behavior shown in the
+    four official merge examples.
+
+
+6.7     Merge decision table for implementation tests
+
+Incoming operation / condition                              Required outcome
+
+InsertLine: LineID already present                          Skip without changing order or author
+InsertLine: anchor exists or zero                           Insert immediately after anchor or at top, ahead of
+                                                            target-added successors
+InsertLine: anchor absent                                   Append at end and record note
+DeleteLine: line already absent                             Skip
+DeleteLine: target edited same line                         Conflict: keep/take/abort
+DeleteLine: target did not edit line                        Apply deletion
+EditLine: new text already equals current                   Skip
+EditLine: absent line, not target-touched                   Skip
+EditLine: target deleted line                               Conflict; take may restore line
+EditLine: target edited line, differing text                Conflict; identical text skips
+EditLine: no target overlap                                 Apply edit
+
+
+
+6.8     Interfaces, handoffs, and acceptance
+
+Receives                                                    Provides
+
+From Abdullah: tree cloning, select/rank, LineID map,       To Abdullah: staging count, head metadata, read-only
+operation application/inversion, current/binned state and   reconstructed text, fork/merge outcomes and lifecycle
+graph cycle validation                                      notifications
+From Abdul: commit-filter preparation, saved-index          To Abdul: immutable operation batches, head/parent
+update plan and correctness validation                      identity, successful commit/fork/merge events
+From shell: save, discard, log, view, fork, common, merge   To shell: exact status, history, conflict prompts, merge
+commands and prompt answers                                 counters, and errors
+
+
+
+Acceptance checklist — Ali Irtiza
+
+   Operation inverses restore text, line order, author and LineIDs after arbitrary staged sequences.
+    Every merge case from Section 5.6 is reproducible, including clean merge, two conflicts, deleted anchor,
+    replaying a merge back, and abort.
+   All aborted or rejected saves/merges leave head, staging and derived structures unchanged.
+    LCA uses all DAG parents while view/log follow first-parent links; tie-breaking is deterministic.
+    Commit reference counts remain exact and cascade-freeing never leaks or prematurely deletes shared
+    ancestors.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                 14 / 22
+CS2001 / PAPERTRAIL                                                                    TEAM TECHNICAL SPECIFICATION
+
+
+
+
+7        Abdullah Khalil — Workspace & Document Engine
+Module objective: own the file explorer, working document data structure, line editing, link/embedding
+graphs, navigation shell, and live-file lifecycle. This subsystem is the main provider of FileID/path and
+LineID/tree services for the other two members.
+
+
+7.1     Deliverable A — N-ary folder explorer and path table
+      Create an N-ary hierarchy: each node has name, type, parent pointer and dynamic array of children in
+      creation order; document nodes hold FileIDs.
+      Implement path resolution for absolute paths, current-folder-relative paths and parent navigation via “..”.
+      Maintain a hash map from absolute path to node for expected O(1) document/path lookup.
+      Implement mkdir, new, cd, pwd, open, with case-sensitive per-folder uniqueness, validation and correct
+      no-document-open behavior.
+      Every new document obtains the next never-reused FileID and initializes empty working text; call Ali to
+      obtain its independent root commit. Merely creating a document does not open it.
+      Changing directories closes the active document without discarding staged data; opening another docu-
+      ment behaves similarly.
+      Keep all path table entries synchronized on detachment, restoration and generated restore names; do not
+      expose binned paths as live paths.
+
+
+7.2      Deliverable B — command shell, scripts and presentation rules
+      One command per input line, from stdin or a script; support starting the executable with a script filename
+      and the interactive run file command.
+      Parse command words, optional parameters, quoted line text, embedded literal double quotes and strict
+      argument counts. For line text, a backslash is special only when preceding a quote.
+      Maintain deterministic ticks: every nonblank/non-comment command line increments the clock, even
+      an invalid command; blank lines, leading-# comments and merge answer lines do not.
+      The prompt is a breadcrumb of the root-to-folder path plus opened document, joined by “ > ”. If longer
+      than 40 characters, show “root > ... > ” followed by as many last segments as fit (always show the final
+      segment).
+      Script run echoes each executed command after its prompt; an initial-script run implicitly exits and prints
+      allocations, whereas run file returns to the prompt.
+      Ensure failed commands continue the script; an unanswered merge prompt at EOF aborts that merge.
+      Own canonical formatting and validation for workspace commands, and coordinate output strings with
+      the other two owners against Section 5.13.
+
+
+7.3      Deliverable C — metadata, listing, stars and stable sorting
+      File properties include name, extension (characters after the final dot; empty if absent), current line count,
+      size, last-modified tick and starred state.
+      File byte size is sum of raw line byte lengths plus one newline byte per line; last modified is creation tick
+      if never saved and last successful save tick otherwise.
+      Implement ls with sorting by name, modified time, byte size or extension, ascending or descending as
+      specified. Default is case-insensitive name ascending.
+      Listing groups in order: starred files first under active sort; folders alphabetically; unstarred files under
+      active sort.
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                            15 / 22
+CS2001 / PAPERTRAIL                                                               TEAM TECHNICAL SPECIFICATION
+
+
+
+
+   Write a stable sort (merge sort or insertion sort); descending changes comparison direction, never reverses
+   the sorted output, because equal-key ties must retain prior/creation order.
+   Implement star and unstar for files only; repeated star, invalid unstar and attempting to star a folder
+   produce required errors.
+
+
+7.4    Deliverable D — recycle bin, restore and permanent deletion
+   rm detaches a document or entire folder subtree, preserving its original parent/location and name, and
+   puts it under a recycle-bin node; bin item numbers increase monotonically and are never reused.
+   Binned documents count against the 50-document limit, but are excluded from ls, live search, graph
+   traversals, similarity results and working blocklist output.
+   bin reports items and original locations; restore number reattaches to original parent when available,
+   otherwise root. If the name is taken, insert _restored before extension repeatedly until unique.
+   emptybin irreversibly frees the contained directory nodes, AVL trees, document map entries and graph
+   structures; notify Ali to drop head references and Abdul to remove index postings.
+   When a document is removed, remove graph edges to/from it and make links that targeted it unresolved.
+   Restoring a document must rebuild saved outgoing graph state and re-resolve unresolved references from
+   other live documents.
+   Refuse removing a staged document using required error. For folder removal containing staged descen-
+   dants, seek instructor clarification rather than silently imposing an unmentioned rule.
+   Test parent permanently absent, restore-name collision, bin count, multiple nested folders, graph healing,
+   and full deallocation.
+
+
+7.5    Deliverable E — order-statistic AVL tree and LineID map
+   Each document’s in-order AVL node sequence is the line order; nodes hold LineID, full text, last author,
+   left/right/parent links, height and subtree size.
+   Support insertion after an anchor node, erasure, select(k) by line position, and rank(node) to derive line
+   number. Each target operation must run in O(log N) on N lines.
+   Insert at top through anchor 0, and insert immediately after an existing node without comparing line text
+   or numeric LineID as BST keys. Maintain the in-order sequence through rotations.
+   On all AVL rotations and rebalance chains, recalculate height, subtree size and parent pointers; deletion
+   can change sizes up to root even when subtree height is unchanged.
+   Keep one document-specific LineID-to-node hash map in perfect sync; forks clone nodes with the same
+   IDs but separate node addresses/maps.
+   Enforce insert positions 1 through N+1 and edit/delete positions 1 through N; reject invalid positions
+   with required N-specific messages.
+   Enforce the 5,000-line cap before any insertion; reject without consuming LineID or mutating working
+   state on invalid commands, subject to the official global counter semantics.
+   Provide temporary-tree clone, clear, swap/replace and replay-friendly operation primitives to Ali without
+   leaking AVL internals into version logic.
+
+
+7.6    Deliverable F — text editing, authors and document display
+   Implement as author add, insert, edit, delete and embed commands; after position lookup, create the
+   appropriate LineID-based operation for Ali and change working AVL text at once.
+   An EditLine replaces the whole line, and its author becomes the editing author. Delete captures previous
+   LineID, old text and old author for inversion.
+   Implement show as in-order text, showing one-based line number, author and text, then status: document
+   name, head, line count, staged count, link out, backlinks and blocked-line count.
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                      16 / 22
+CS2001 / PAPERTRAIL                                                                TEAM TECHNICAL SPECIFICATION
+
+
+
+
+   Implement authors as line counts per author in their first-appearance order in the document, not alpha-
+   betically.
+   Implement tac on a named document in reverse line order, using the working text semantics specified by
+   the official command examples.
+   Check blocklist via Abdul when lines are newly added/inserted/edited; print warnings without stopping
+   the edit; line status counts only lines with at least one blocked token.
+   An empty document’s show prints status alone and authors prints nothing. Prompt and display must
+   preserve exact newline and spacing conventions.
+
+
+7.7    Deliverable G — saved-text link graph and BFS
+   Build a directed link graph over live document FileIDs with both outgoing and incoming dynamic-array
+   adjacency lists; each edge stores target FileID and multiplicity count.
+   Parse syntactically valid [[name]] and [[/absolute/path]] references in saved raw lines. Resolve local
+   names relative to the containing document’s folder, not the current shell folder.
+   Preserve adjacency-list order of first edge creation. Increment/decrement edge counts on save/merge
+   line delta; remove an edge when its count reaches zero.
+   Keep unresolved references separately when target is absent or binned. On new, fork or restore scan
+   unresolved lists to heal resolvable links; on rm turn affected resolved links back into unresolved.
+   backlinks lists incoming neighbours of the current document; related h uses BFS along outgoing edges
+   with the shared ring queue, showing distance; broken lists unresolved links/embeds; orphans lists live
+   documents with no incoming links.
+   Follow specified ordering: backlinks use adjacency order, related uses BFS order, broken and orphans
+   use FileID order. A linked document outside the current document’s folder prints as absolute path.
+   Verify multiplicity with repeated links on one line, duplicate lines, edits, deletes, missing references and
+   bin/restore healing.
+
+
+7.8    Deliverable H — embed graph, iterative DFS and expansion
+   Implement a separate directed embed graph with outgoing/incoming counted adjacency lists, unresolved
+   references and saved-text update rules paralleling the link graph.
+   Implement as author embed name as a line append with a pre-stage dry-run cycle check: reject self-
+   embedding or an edge u→v if iterative DFS from v can reach u; print the cycle trace.
+   Handwritten {{embed:name}} text added via ordinary add is staged even if cyclical; validate every
+   tentative embed change during save or merge. A cycle rejects the whole transaction, rolls back tentative
+   edges and preserves staging.
+   Use an explicit stack for DFS, no recursion for cycle detection. Re-check graph after each tentative added
+   edge within one transaction.
+   show renders each embed line normally and expands referenced document text below it, without line
+   numbers, indenting four spaces for every nesting level; safety fallback prints [embed cycle skipped] if an
+   active expansion repeats a document.
+   Enforce maximum embed expansion depth of eight; unresolved references remain reportable by broken.
+   Resolve embeds relative to the owning document.
+   Test direct self-cycle, two-node and three-node cycles, cycles introduced only on save, multi-edge batch
+   rollback, unresolved embeds and nested expansion.
+
+
+7.9    Interfaces, handoffs, and acceptance
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                       17 / 22
+CS2001 / PAPERTRAIL                                                                             TEAM TECHNICAL SPECIFICATION
+
+
+
+
+Receives                                                       Provides
+
+From Ali: heads, staging count, op replay request,             To Ali: clone/replay/undo primitives, working and saved
+save/merge/fork/retire notifications                           tree access, FileID, live/binned state, embed validator
+From Abdul: shared map, tokenizer/blocklist checks,            To Abdul: FileID enumeration, paths, line text/author,
+index update result                                            LineID rank and document lifecycle events
+From shell integration: command ownership protocol and         To all: unified prompt, parser, run/exit behavior, tick
+canonical output policy                                        counter, command routing
+
+
+Acceptance checklist — Abdullah Khalil
+
+    Every create/move/restore path, FileID and active-document state is correct under nested folders.
+    AVL balances, subtree sizes, parents, LineID lookup, selection and rank remain correct after long mixed
+    edit sequences.
+    Stars, listing, properties, breadcrumb and all specified workspace errors exactly match examples.
+    Saved graph state changes only on authorized events; BFS/DFS order, unresolved healing and cycle
+    rejection are deterministic.
+    Deletion/restoration never leaks or leaves dangling paths or graph edges.
+
+
+
+
+8       Integration work plan and milestone gates
+The following is a recommended order, not a course-imposed schedule. Because the source gives no fixed
+deadline, record dates only after the team checks the official Google Classroom announcement.
+
+Gate                    Team outcome required before advancing                                          Primary lead
+
+G0 Contracts agreed     Freeze identity types, ownership, command syntax, output format,                All three
+                        transaction lifecycle and main integration test scripts.
+G1 Foundations          Manual array, ring queue, stack, hash map, stable sort, min-heap unit           Each foundational
+verified                tests; tracker can detect leaks.                                                owner
+G2 Working explorer     Folder navigation; new/open; basic AVL edits/select/rank; stages and            Abdullah + Ali
+                        discard; script driver; no derived indexing yet.
+G3 Saved history        Commit DAG; save; view/log; fork; LCA; repeatable history tests; ref            Ali
+                        counts valid.
+G4 Derived              Tokenization, B+ index, Bloom filters,                                          Abdul + Abdullah
+search/graphs           backlinks/related/broken/orphans, embeds, blocklist and lifecycle
+                        events.
+G5 Merge completion     All four official merge scenarios, cycle/limit abort and source-target          Ali with both
+                        divergence; atomic updates.
+G6 Quality gate         Similarity, fptest, invariants, seeded fuzzer, exact transcript diff,           All three
+                        zero-live exit, complexity report.
+G7 Submission check     Source/report complete; warnings-free build; no executable files; GCR           All three
+                        upload verified.
+
+
+
+8.1    Integration scenarios to run end-to-end
+    Create a document, stage a line containing a unique token, verify show sees it but search does not; save,
+    verify search now sees it.
+    Edit a saved indexed line without saving, check that index remains saved while search can suppress a
+    staged-deleted line; discard and verify restored consistency.
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                      18 / 22
+CS2001 / PAPERTRAIL                                                                     TEAM TECHNICAL SPECIFICATION
+
+
+
+
+   Fork a document, verify same LineIDs and head but distinct AVL nodes; edit each branch and verify no
+   cross-contamination.
+   Merge two branches with one clean edit, one duplicate insert and one conflict; ensure ap-
+   plied/skipped/kept counters and merged op queue are correct.
+   Introduce an embed cycle through a staged raw text line; save must reject without updating commit,
+   graph, index or staging.
+   Move a linked document to bin, verify broken links and exclusion from searches/similarity; restore and
+   verify healing; emptybin and verify cascading free.
+   Create 50 documents, verify 51st new and fork refuse atomically; bin a document and confirm cap remains
+   reached until emptybin.
+   Hit 5,000 lines and reject further insertion; confirm stage queue, global IDs and derived views are not
+   accidentally corrupted.
+   Use blocklist warnings on staged editing, then unblock; verify count and no Bloom false negative despite
+   saturation.
+   Run a script with blank and # lines, bad syntax, and merge conflict answers; verify command ticks,
+   echoing and deterministic transcript.
+   Run the same fuzzer seed twice from empty state, compare transcripts and invariant results; enforce
+   order-3 B+ during fuzz.
+   At exit, verify allocation counts balance and zero live blocks after extensive fork, merge, restore and
+   emptybin operations.
+
+
+8.2     Invariant checker and fuzzer ownership
+The specification requires an allocation tracker overriding global new/delete in all variants, an on/off checker
+after each command, and a seeded fuzzer that writes a replayable script. These are cross-cutting features and
+should be jointly reviewed. Recommended coordination: Ali manages invariant/fuzzer command workflow,
+Abdullah connects it to shell/clock/script routing, Abdul contributes index/Bloom/blocklist checks. Each
+module owner implements its own invariant traversal and allocator cleanup checks.
+
+Invariant family           Responsible         Must verify
+                           owner
+
+AVL and LineIDs            Abdullah            Balance factors; heights; subtree sizes; parent pointers; exactly
+                                               matching LineID map
+Commit DAG                 Ali                 Acyclic; valid depths; every head resolves; reference counts exactly
+                                               children plus heads
+B+ tree & postings         Abdul               Occupancy, ordering, linked leaves, valid saved-text postings; no
+                                               stale permanent entries
+Commit Bloom               Abdul + Ali         No false negative for saved document at reachable heads
+Link and embed graphs      Abdullah            Match full rebuild from saved text including
+                                               multiplicities/unresolved; embed DAG acyclic
+Counting filter            Abdul               Every exact blocked word has all positive counters; counters 0–15
+Allocator and replay       Joint               No leaks, no dangling references, deterministic fuzz and script rerun
+
+
+
+8.3     Cross-module change review protocol
+   Changes to operation record fields: Ali proposes; Abdullah confirms replay/inversion and Abdul con-
+   firms token-delta semantics.
+   Changes to document lifecycle: Abdullah proposes; Ali checks DAG head references and Abdul checks
+   posting/filter visibility.
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                 19 / 22
+CS2001 / PAPERTRAIL                                                                      TEAM TECHNICAL SPECIFICATION
+
+
+
+
+    Changes to tokenization: Abdul proposes; Abdullah confirms link/embed raw-text parsing is separately
+    preserved; Ali confirms commit-filter consistency.
+    Changes to shell syntax/output: Abdullah proposes; all owners validate their command handlers against
+    the exact transcripts.
+    No module reinterprets a public “saved” event independently. All agree on a single event order and
+    success/abort boundary.
+
+
+
+
+9       Test suite and exact-output verification
+Use official worked examples as golden transcripts and supplement them with adversarial cases. A success-
+ful unit test is necessary but not sufficient: command output, memory safety and all affected structures must
+agree.
+
+Area                      Minimum test families
+
+Parser / clock            Blank/comment/invalid lines; missing/extra args; quote escaping; scripted merge
+                          responses; repeated deterministic ticks
+Limits / validation       50-doc cap including bin; 5,000-line cap; 32-char name; 16-char author; 200-char line;
+                          invalid paths
+AVL / LineID              LL, RR, LR, RL rotations; delete with balanced heavy child; select/rank around rotations;
+                          duplicate LineIDs across forks
+Staging / history         Save/discard empty; reverse inverse ordering; staged queue persists across open/cd;
+                          read-only view; first-parent restriction
+DAG / merge               No common ancestor; identical head; LCA tie; shared-ancestor release; conflicts; missing
+                          anchors; self-merge; overflow/cycle abort
+B+ index                  Leaf/internal split; borrowing; merge/root shrink; repeated token unique posting; prefix
+                          scan and sorting; saved/staged split
+Bloom / similarity        No false negatives; OR/copy; shingle boundaries; reversed containment; heap tie visit
+                          order; percentage rounding
+Blocklist                 Case-folding; exact membership; saturation; error on duplicate/missing; warnings and
+                          avoided-lookup counts
+Graphs / bins             Link counts; incoming/outgoing consistency; BFS order; unresolved healing; cycles found
+                          by DFS; restore fallback name
+Stress / memory           check on/off counts; seeded fuzzer; replay file; allocator global new/delete variants; zero
+                          live at exit
+
+
+
+9.1    Output obligations that must be compared character-for-character
+    Prompts, breadcrumb truncation, script command echo and exact placement of status summaries.
+    File creation, stage, save, discard, fork, merge, bin/restore/emptybin and fuzzer confirmation lines.
+    Error prefixes and specific messages collected in official Section 5.13, including complete usage syntax.
+    Conflict prompts, keep/take/abort answer echoing, appended-anchor notes and merge counter format-
+    ting.
+    Index search ordering and summaries; blocklist warnings; similarity ranking, ties and no-pairs messages.
+    check off/exit invariant summaries, allocation count line, and nonzero exit behavior when allocations
+    leak.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                                 20 / 22
+CS2001 / PAPERTRAIL                                                              TEAM TECHNICAL SPECIFICATION
+
+
+
+
+10          Report, submission and complexity ownership
+
+10.1     Complexity targets explicitly required by the instructor
+
+Target                                            Required bound                      Evidence owner
+
+Path lookup                                       O(1) expected                       Abdullah / Abdul
+                                                                                      hash-map support
+AVL select, rank, insert, erase                   O(log N)                            Abdullah
+B+ search                                         O(log_m T + postings)               Abdul
+Bloom lookup                                      O(k)                                Abdul
+Backlinks                                         O(number of backlinks)              Abdullah
+Related and embed-cycle DFS                       O(V + E)                            Abdullah
+Commit LCA                                        O(C), reachable commits             Ali
+Version view                                      O(commits on chain × ops × log N)   Ali / Abdullah
+Similarity report                                 O(P 2 S + P 2 log k)                Abdul
+
+
+
+For every bound, the report must define variables and justify why each primitive operation and traversal
+obeys it. Do not state a bound solely because the data structure has that label; explain assumptions such as
+expected hash-chain behavior and AVL balance.
+
+
+10.2      Written submission deliverables
+   Source code authored by the three members, with clear modular organization and comments only where
+   behavior is not obvious.
+   Team report justifying each official Section 8 complexity target and presenting measured Bloom false-
+   positive experiment results at a minimum of three sizes, with an explanation.
+   Proof that all prescribed outputs/errors match reference transcripts; additional documented unit, inte-
+   gration, invariant and fuzz testing.
+   Confirmation that compiled output has no errors/warnings, all dynamic allocations are released, and all
+   files open correctly.
+   One complete team submission via Google Classroom only. Check the official deadline there; never
+   assume a deadline from this internal document.
+
+
+10.3      Viva-readiness: what each person must be able to explain
+   Abdul: B+ occupancy and deletion repair, saved posting update logic, Bloom false positives/no false
+   negatives, counting saturation, min-heap ties and complexity.
+   Ali: operation inverses, why LineIDs survive forks, reference-count cascade, difference between all-
+   parent LCA and first-parent replay, and every merge conflict rule.
+   Abdullah: N-ary paths, order-statistic AVL metadata/rotations, in-order positional insertion, link multi-
+   plicities, unresolved healing, BFS reachability and embed-cycle DFS.
+   Everyone: how a line edit becomes a staged op, then a commit, and how index/graphs/filters remain
+   consistent under save, discard, fork, merge, removal and restoration.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                     21 / 22
+CS2001 / PAPERTRAIL                                                                      TEAM TECHNICAL SPECIFICATION
+
+
+
+
+11           Open questions for the course staff (do not guess)
+These items are either outside this internal plan or have edge-case ambiguity. The official PDF says project
+questions should be asked on Google Classroom.
+
+    What is the exact submission deadline, packaging convention and report template, if any, announced on
+    GCR?
+    If rm is applied to a folder with staged descendants, should it reject the whole folder operation or only
+    individual staged documents?
+    For invariant checks while working text has unsaved deletions/edits, should posting validation compare
+    against replayed saved text rather than the working AVL? Section 5.12 describes “live line” while Section
+    3.4 explicitly keeps the index on saved text.
+    What is the precise treatment of invalid input affecting monotonic counters (e.g., whether IDs are
+    assigned only after full validation)? Adopt a consistent all-or-nothing policy and ask if golden tests
+    distinguish it.
+    What is the expected exact behavior for unresolved embed expansion and nested expansion at depth eight
+    where examples do not specify a display string?
+    How should a merge transaction synchronize partial index/graph changes if validation fails after multiple
+    tentative changes? The observable requirement is atomic abort; implementation method is the team’s
+    design.
+
+
+
+
+12           Final sign-off sheet
+
+Owner                 Personal completion sign-off                           Cross-review sign-off
+
+Abdul Rehman          Search, index, filters, similarity and fptest          Ali + Abdullah checked
+                      independently verified                                 save/merge/lifecycle effects
+Ali Irtiza            All operation, DAG, fork, LCA and merge cases          Abdul + Abdullah checked transaction
+                      independently verified                                 boundaries
+Abdullah Khalil       Explorer, AVL, graphs, shell and recycle bin           Ali + Abdul checked data contracts
+                      independently verified
+Whole team            No leaks; warnings-free build; checker/fuzzer          All members understand complete
+                      passes; no mismatched transcript                       submitted source
+
+
+
+Final rule: A module is done only when its structures are correct, its public command behavior matches the official
+specification, its cross-module effects are integrated, its memory is released, and another team member can explain it.
+
+
+
+
+FALL 2026 · INTERNAL TEAM DOCUMENT                                                                               22 / 22
+

@@ -1,0 +1,9 @@
+new demo.txt
+open demo.txt
+as ann add "hello world"
+show
+save
+search hello
+check on
+check off
+exit
