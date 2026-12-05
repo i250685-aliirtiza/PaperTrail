@@ -57,7 +57,7 @@ void setEdge(DynamicArray<Edge>& edges, int neighbor, int count) {
     }
 }
 
-} // namespace
+} //namespace
 
 DynamicArray<string> targets(const string& text, bool embeds) {
     string opening = "[[";
@@ -257,7 +257,7 @@ void Graph::refresh(int source) {
     int length = 0;
     desiredEdges(source, counts, order, length);
 
-    // Keep existing edge positions until the last reference to that destination disappears.
+    //update the backlink too and keep the edge in place until count is zero
     DynamicArray<Edge>& outgoing = vertices_[source].outgoing;
     for (int index = 0; index < outgoing.size();) {
         Edge& edge = outgoing[index];
@@ -355,5 +355,5 @@ DiagnosticResult Graph::validate() const {
     return {StatusCode::Success, ""};
 }
 
-} // namespace reference_graph
-} // namespace papertrail
+} //namespace reference_graph
+} //namespace papertrail

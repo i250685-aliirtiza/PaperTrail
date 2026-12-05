@@ -29,7 +29,7 @@ StatusCode checkLine(const string& text, const string& author) {
     return StatusCode::Success;
 }
 
-} // namespace
+} //namespace
 
 struct OrderStatisticAVL::Node {
     LineData line;
@@ -60,6 +60,7 @@ struct OrderStatisticAVL::Node {
         if (getHeight(right) > tallerHeight) {
             tallerHeight = getHeight(right);
         }
+        //height for balance, subtree size for line positions
         height = 1 + tallerHeight;
         subtreeSize = 1 + count(left) + count(right);
     }
@@ -87,6 +88,7 @@ struct OrderStatisticAVL::Node {
         pivot->parent = node->parent;
         node->setRight(pivot->left);
         pivot->setLeft(node);
+        //old root is a child now so update it before the pivot
         node->update();
         pivot->update();
         return pivot;
@@ -119,6 +121,7 @@ struct OrderStatisticAVL::Node {
         return node;
     }
 
+    //use the left subtree size to pick which way to go
     static const Node* select(const Node* node, int position) {
         while (node != nullptr) {
             int currentPosition = count(node->left) + 1;
@@ -128,7 +131,7 @@ struct OrderStatisticAVL::Node {
             if (position < currentPosition) {
                 node = node->left;
             } else {
-                position -= currentPosition;
+                position -= currentPosition; //skip this node and the lines to its left
                 node = node->right;
             }
         }
@@ -140,6 +143,7 @@ struct OrderStatisticAVL::Node {
         const Node* current = this;
         while (current->parent != nullptr) {
             if (current == current->parent->right) {
+                //came from the right so count the parent and its left side
                 rank += count(current->parent->left) + 1;
             }
             current = current->parent;
@@ -147,7 +151,7 @@ struct OrderStatisticAVL::Node {
         return rank;
     }
 
-    // The caller supplies a valid one-based position and a new, detached node.
+    //insert before this position, size + 1 goes at the end
     static Node* insertAt(Node* node, int position, Node* inserted) {
         if (node == nullptr) {
             return inserted;
@@ -162,7 +166,7 @@ struct OrderStatisticAVL::Node {
         return rebalance(node);
     }
 
-    // Detach the first node and return the remaining subtree.
+    //take out the first node and return whats left
     static Node* takeFirst(Node* node, Node*& first) {
         if (node->left == nullptr) {
             first = node;
@@ -176,7 +180,7 @@ struct OrderStatisticAVL::Node {
         return rebalance(node);
     }
 
-    // The caller supplies a valid one-based position in this subtree.
+    //position is one based and already checked
     static Node* eraseAt(Node* node, int position) {
         int currentPosition = count(node->left) + 1;
         if (position < currentPosition) {
@@ -192,7 +196,7 @@ struct OrderStatisticAVL::Node {
         if (node->left == nullptr) {
             replacement = node->right;
         } else if (node->right != nullptr) {
-            // Move the successor node itself so surviving node addresses stay the same.
+            //move the node itself so the line id still maps to the same address
             Node* remainingRight = takeFirst(node->right, replacement);
             replacement->parent = node->parent;
             replacement->setLeft(node->left);
@@ -347,7 +351,7 @@ StatusCode OrderStatisticAVL::insertAfter(LineID anchor, const LineData& line) {
         return StatusCode::NotFound;
     }
 
-    // Keep the map and the tree in sync if adding the map entry fails.
+    //clean up the map and node if the insert fails
     struct PendingLine {
         HashMap<LineID, Node*>& lookup;
         Node* node;
@@ -451,4 +455,4 @@ DiagnosticResult OrderStatisticAVL::validateInvariants() const {
     return {StatusCode::Success, ""};
 }
 
-} // namespace papertrail
+} //namespace papertrail

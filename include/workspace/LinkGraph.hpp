@@ -13,11 +13,11 @@ public:
     LinkGraph& operator=(const LinkGraph&) = delete;
 
     StatusCode onDocumentCreated(FileID file);
-    // Supply the canonical path when a document is created, moved, or renamed.
+    //set the full path after creating, moving or renaming a doc
     StatusCode setDocumentPath(FileID file, const char* path);
     StatusCode onDocumentBinned(FileID file, bool binned);
     StatusCode onDocumentDeleted(FileID file);
-    // A null folder uses the folder from the registered path.
+    //null folder means use the folder from the saved path
     StatusCode synchronizeSavedLinks(FileID source, const char* folder, const char* text);
     StatusCode synchronizeSavedLinks(FileID source, const DynamicArray<LineData>& lines);
 
@@ -35,6 +35,6 @@ private:
     reference_graph::Graph* graph_;
 };
 
-} // namespace papertrail
+} //namespace papertrail
 
 

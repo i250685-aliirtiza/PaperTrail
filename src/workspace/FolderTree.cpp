@@ -206,7 +206,7 @@ string restoredName(const string& name, int attempt) {
     return base.substr(0, room - static_cast<int>(ending.size())) + suffix + ending;
 }
 
-} // namespace
+} //namespace
 
 const char* FolderTree::Node::validateSubtree(const Node* expectedParent) const {
     if (parent != expectedParent) {
@@ -268,12 +268,13 @@ FolderTree::Node* FolderTree::resolvePath(const char* path, StatusCode& status) 
     }
 
     Node* indexed = nullptr;
+    //try the full path first, walk it for things like . and ..
     if (*path == '/' && pathLookup_.find(path, indexed)) {
         status = StatusCode::Success;
         return indexed;
     }
 
-    // Workspace supplies the starting folder by expanding relative paths.
+    //workspace already added the current folder so start at root
     Node* current = root_;
     while (*path != '\0') {
         if (current->type != EntryType::Folder) {
@@ -331,7 +332,7 @@ bool FolderTree::attachSubtree(Node* node, Node* parent, const string& path) {
     DynamicArray<Node::IndexedPath> entries;
     node->collectPaths(path, entries);
 
-    // If attaching fails, erase just the new entries from the path index.
+    //if attach fails, remove the paths we just added
     struct PendingPaths {
         HashMap<string, Node*>& lookup;
         const DynamicArray<Node::IndexedPath>& entries;
@@ -393,7 +394,7 @@ StatusCode FolderTree::addEntry(const char* parentPath, const char* name,
     if (type == EntryType::Folder) {
         folder = nextFolder_;
     }
-    // Own the new node locally until the parent's child array accepts it.
+    //keep the new node here until its added to the parent
     Node::Owner pending{new Node(name, type, nullptr, folder, file, nextCreationOrder_)};
     if (!attachSubtree(pending.node, parent, path)) {
         return StatusCode::AlreadyExists;
@@ -475,7 +476,7 @@ ExplorerListResult FolderTree::listChildren(const char* path, SortKey key,
     if (count == 0) {
         return result;
     }
-    // Sort a copy of the child pointers so the tree keeps its creation order.
+    //sort the copy so the children stay in creation order
     struct Listing {
         Node** nodes;
         ~Listing() { delete[] nodes; }
@@ -496,7 +497,7 @@ ExplorerListResult FolderTree::listChildren(const char* path, SortKey key,
                 return compareNames(first->name.c_str(), second->name.c_str()) < 0;
             }
 
-            // Workspace supplies file metadata for modified-time and size sorting.
+            //workspace fills in size and modified time later
             int order = 0;
             if (key == SortKey::Name) {
                 order = compareNames(first->name.c_str(), second->name.c_str());
@@ -528,7 +529,7 @@ ExplorerListResult FolderTree::listChildren(const char* path, SortKey key,
 }
 
 FolderTree::BinItem** FolderTree::findBinItem(BinID bin) {
-    // Return the link to the record so callers can unlink it in one assignment.
+    //get the slot to change when unlinking, head or previous next
     BinItem** link = &binHead_;
     while (*link != nullptr && (*link)->id != bin) {
         link = &(*link)->next;
@@ -618,6 +619,7 @@ BinResult FolderTree::restoreBinItem(BinID bin, const char* destination, const c
 
     result.resultingPath = newPath;
     if (previewPaths != nullptr) {
+        //get the new paths for the graphs before restoring the folder
         DynamicArray<Node::IndexedPath> paths;
         node->collectPaths(newPath, paths);
         for (int index = 0; index < paths.size(); ++index) {
@@ -685,4 +687,4 @@ DiagnosticResult FolderTree::validate() const {
     return {StatusCode::Success, ""};
 }
 
-} // namespace papertrail
+} //namespace papertrail

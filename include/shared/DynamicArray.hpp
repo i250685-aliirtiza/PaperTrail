@@ -11,16 +11,16 @@ namespace papertrail {
     template<class T>
     class DynamicArray {
     public:
-        // Starts empty with no allocated storage.
+        //start with no buffer
         DynamicArray() {}
 
-        // Deletes the stored elements first, then frees the buffer that held their pointers.
+        //delete each item first, then the pointer array
         ~DynamicArray() {
             clear();
             delete[] items_;
         }
 
-        // Copies each element into a separate allocation so the two arrays own independent values.
+        //copy each item into its own allocation
         DynamicArray(const DynamicArray& other) : DynamicArray() {
             reserve(other.capacity_);
             for (int index = 0; index < other.size_; ++index) {
@@ -28,22 +28,22 @@ namespace papertrail {
             }
         }
 
-        // Takes ownership of the other array's buffer and leaves it empty.
+        //take the other buffer and leave the other array empty
         DynamicArray(DynamicArray&& other) {
             swapWith(other);
         }
 
-        // Replaces this array with a deep copy and handles assignment to itself.
+        //deep copy unless its the same array
         DynamicArray& operator=(const DynamicArray& other) {
             if (this != &other) {
-                // Make the copy first. If copying succeeds, the temporary takes and frees the old contents.
+                //copy first, then let the temp clean up the old items
                 DynamicArray copy(other);
                 swapWith(copy);
             }
             return *this;
         }
 
-        // Takes the other array's buffer, leaves it empty, and frees the old contents.
+        //take the other buffer and free the old one
         DynamicArray& operator=(DynamicArray&& other) {
             if (this != &other) {
                 DynamicArray moved(move(other));
@@ -52,33 +52,33 @@ namespace papertrail {
             return *this;
         }
 
-        // Returns the number of stored elements.
+        //number of items stored
         int size() const { return size_; }
-        // Returns how many elements the current pointer buffer can hold.
+        //number of slots in the buffer
         int capacity() const { return capacity_; }
-        // Returns true when there are no stored elements.
+        //true when there are no items
         bool empty() const { return size_ == 0; }
 
-        // Checks the index and returns a reference that can be used to modify the element.
+        //check the index and give back a writable reference
         T& get(int index) {
             checkIndex(index);
             return (*this)[index];
         }
 
-        // Checks the index and returns a read-only reference for a const array.
+        //check the index and give back a read only reference
         const T& get(int index) const {
             checkIndex(index);
             return (*this)[index];
         }
 
-        // Returns a writable reference without checking the index. The index must be in range.
+        //writable reference, caller checks the index
         T& operator[](int index) { return *items_[index]; }
-        // Returns a read-only reference without checking the index. The index must be in range.
+        //read only reference, caller checks the index
         const T& operator[](int index) const { return *items_[index]; }
 
-        // Appends a copy of value and grows the pointer buffer when it is full.
+        //add a copy at the end, grow if full
         void pushBack(const T& value) {
-            // The local owner deletes the copied item if growing the buffer fails.
+            //temp owner frees the copy if growing fails
             struct PendingItem {
                 T* item;
                 ~PendingItem() { delete item; }
@@ -89,26 +89,26 @@ namespace papertrail {
                 reserve(nextCapacity());
             }
 
-            // Transfer ownership to the array so the local owner leaves the item alive.
+            //array owns the new item now
             items_[size_] = pending.item;
             pending.item = nullptr;
             ++size_;
         }
 
-        // Copies the last element to output and deletes it. Returns false if the array is empty.
+        //take the last item, false if empty
         bool popBack(T& output) {
             if (empty()) {
                 return false;
             }
 
-            // Copy first so a failed assignment leaves the element in the array.
+            //copy first so a failed copy leaves the item alone
             output = *items_[size_ - 1];
             --size_;
             delete items_[size_];
             return true;
         }
 
-        /** Removes the element at index, shifts remaining elements left, and reports failure when out of bounds. */
+        //shift pointers left to fill the gap, then delete the item
         bool removeAt(int index) {
             if (index < 0 || index >= size_) {
                 return false;
@@ -124,7 +124,7 @@ namespace papertrail {
             return true;
         }
 
-        // Ensures the requested capacity while keeping the existing elements and their order.
+        //make room without changing item order
         void reserve(int requested) {
             if (requested < 0) {
                 throw string("DynamicArray capacity cannot be negative");
@@ -133,7 +133,7 @@ namespace papertrail {
                 return;
             }
 
-            // Move the pointers to the new buffer. The elements stay where they are.
+            //bigger pointer array, same item addresses
             T** expanded = new T * [requested];
             for (int index = 0; index < size_; ++index) {
                 expanded[index] = items_[index];
@@ -144,7 +144,7 @@ namespace papertrail {
             capacity_ = requested;
         }
 
-        // Deletes every stored element and keeps the pointer buffer for reuse.
+        //delete the items and keep the buffer
         void clear() {
             while (size_ != 0) {
                 --size_;
@@ -152,7 +152,7 @@ namespace papertrail {
             }
         }
 
-        // Exchanges buffer ownership, size, and capacity in constant time.
+        //swap pointers and counts in constant time
         void swapWith(DynamicArray& other) {
             T** oldItems = items_;
             int oldSize = size_;
@@ -167,17 +167,17 @@ namespace papertrail {
         }
 
     private:
-        // The array owns this pointer buffer and the elements at indexes below size_.
+        //owns the buffer and the items below size_
         T** items_ = nullptr;
         int size_ = 0;
         int capacity_ = 0;
 
-        // Starts with one slot, then doubles capacity up to the largest int value.
+        //start at one slot then double up to the int limit
         int nextCapacity() const {
             if (capacity_ == 0) {
                 return 1;
             }
-            // The largest unsigned int divided by two gives the largest signed int.
+            //get the int limit from half of unsigned max
             const int maxCapacity = static_cast<int>(static_cast<unsigned int>(-1) / 2);
             if (capacity_ == maxCapacity) {
                 throw string("DynamicArray capacity exceeded");
@@ -188,7 +188,7 @@ namespace papertrail {
             return capacity_ * 2;
         }
 
-        // Rejects negative indexes and indexes past the last stored element.
+        //check for indexes outside the used slots
         void checkIndex(int index) const {
             if (index < 0 || index >= size_) {
                 throw string("DynamicArray index out of range");
@@ -196,4 +196,4 @@ namespace papertrail {
         }
     };
 
-} // namespace papertrail
+} //namespace papertrail

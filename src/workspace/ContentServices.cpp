@@ -30,7 +30,7 @@ struct SavedDocument {
     BloomFilter bloom;
 };
 
-} // namespace
+} //namespace
 
 class PreparedContentUpdate {
 public:
@@ -132,7 +132,7 @@ struct PendingContent {
     }
 };
 
-} // namespace
+} //namespace
 
 struct ContentServices::Impl {
     explicit Impl(Workspace& owner) : workspace(owner), similarity(owner) {}
@@ -160,6 +160,7 @@ StatusCode ContentServices::prepareSavedChanges(FileID file, const OrderStatisti
     StatusCode status = readLines(candidateSavedText, lines);
     if (status != StatusCode::Success) return status;
     PendingContent pending;
+    //prepare the new text and graphs on a copy first
     pending.update->copyDocumentsAndGraphs(published);
     status = pending.update->saveLines(position, lines);
     if (status == StatusCode::EmbedCycle) {
@@ -230,6 +231,7 @@ StatusCode ContentServices::prepareRestore(const DynamicArray<FileID>& files,
 
 void ContentServices::publishPrepared(PreparedContentUpdate*& prepared) noexcept {
     if (prepared == nullptr) return;
+    //point to the new state and delete the old one
     PreparedContentUpdate* previous = implementation_->published;
     implementation_->published = prepared;
     prepared = nullptr;
@@ -284,6 +286,7 @@ ExpandResult ContentServices::expandDocument(FileID file) const {
     DynamicArray<LineData> lines;
     StatusCode status = readLines(document->getText(), lines);
     if (status != StatusCode::Success) return {status, {}};
+    //use working text here and saved text for the embeds
     return implementation_->published->embeds.expandWorking(file, lines);
 }
 
@@ -365,4 +368,4 @@ StatusCode ContentServices::resetForFuzz() {
     return StatusCode::Success;
 }
 
-} // namespace papertrail
+} //namespace papertrail

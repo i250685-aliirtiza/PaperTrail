@@ -5,7 +5,7 @@ namespace papertrail { class Document; class VersionControl; class ContentServic
 class Workspace { public:
     explicit Workspace(VersionControl& versionControl); ~Workspace(); Workspace(const Workspace&) = delete; Workspace& operator=(const Workspace&) = delete; Workspace(Workspace&&) = delete; Workspace& operator=(Workspace&&) = delete;
     void bindContentServices(ContentServices& content);
-    // Call during shutdown, while ContentServices is still alive.
+    //call before content services gets destroyed
     StatusCode releaseDocumentHistories();
     ExplorerResult createDocument(const char* parent,const char* name,Tick tick);
     StatusCode createFolder(const char* parent,const char* name);
@@ -20,5 +20,9 @@ class Workspace { public:
     StatusCode enumerateLiveDocuments(DynamicArray<Document*>& output) const;
     Document* getDocumentByFileID(FileID file); const Document* getDocumentByFileID(FileID file) const;
     StatusCode resetForFuzz();
-private: struct Impl; Impl* implementation_{}; /* Owns FileID, FolderID, BinID counters, Document objects and FolderTree. */ VersionControl* versionControl_{}; ContentServices* content_{};
+private:
+    struct Impl;
+    //impl owns the folder tree, docs and id counters
+    Impl* implementation_{};
+    VersionControl* versionControl_{}; ContentServices* content_{};
 }; }

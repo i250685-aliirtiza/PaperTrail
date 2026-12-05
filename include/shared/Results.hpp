@@ -3,7 +3,7 @@
 #include "DynamicArray.hpp"
 namespace papertrail {
 struct ExplorerResult { StatusCode status{}; FileID file{}; };
-/** Resolves a path's entry type and its corresponding stable ID. Neither ID owns an object. */
+//type and id for a path lookup, ids just identify the entry
 struct PathLookupResult { StatusCode status{}; EntryType type{}; FileID file{}; FolderID folder{}; std::string resolvedPath; };
 struct ExplorerEntry { EntryType type{}; FileID file{}; FolderID folder{}; std::string name; std::size_t lines{}; std::size_t size{}; Tick modified{}; bool starred{}; bool binned{}; };
 struct ExplorerListResult { StatusCode status{}; DynamicArray<ExplorerEntry> entries; };

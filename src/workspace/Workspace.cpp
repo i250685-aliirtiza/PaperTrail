@@ -96,7 +96,7 @@ struct LifecycleUpdate {
     }
 };
 
-} // namespace
+} //namespace
 
 struct Workspace::Impl {
     struct Recycled {
@@ -318,7 +318,7 @@ ExplorerListResult Workspace::listDirectory(const char* path, SortKey key, SortD
     if (path != nullptr) {
         fullPath = data.absolutePath(path);
     }
-    // FolderTree returns documents in creation order when their metadata keys tie.
+    //start in creation order and fill in the file details below
     ExplorerListResult result = data.folders.listChildren(fullPath.c_str(), SortKey::Modified);
     if (result.status != StatusCode::Success) {
         return result;
@@ -338,7 +338,7 @@ ExplorerListResult Workspace::listDirectory(const char* path, SortKey key, SortD
         }
     }
 
-    // Shift only entries that come strictly after the current one, preserving ties.
+    //shift entries that compare greater so ties stay in order
     for (int index = 1; index < result.entries.size(); ++index) {
         ExplorerEntry current = result.entries[index];
         int target = index;
@@ -500,6 +500,7 @@ BinResult Workspace::restoreFromBin(BinID bin, const char* destination, const ch
     }
 
     const Impl::Recycled& item = *data.bin[index];
+    //work out the new paths before making the docs live again
     string fullPath = data.absolutePath(destination);
     DynamicArray<string> restoredPaths;
     result = data.folders.restoreBinItem(bin, fullPath.c_str(), name, &restoredPaths);
@@ -643,4 +644,4 @@ StatusCode Workspace::resetForFuzz() {
     return StatusCode::Success;
 }
 
-} // namespace papertrail
+} //namespace papertrail

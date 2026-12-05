@@ -17,7 +17,7 @@ public:
     StatusCode onDocumentBinned(FileID file, bool binned);
     StatusCode onDocumentDeleted(FileID file);
     StatusCode wouldCreateCycle(FileID source, FileID target) const;
-    // A cycle trace starts and ends at the same document.
+    //cycle starts and ends at the same doc
     DynamicArray<FileID> cycleTrace(FileID source, FileID target) const;
     StatusCode validateProposed(FileID source, const char* text) const;
     StatusCode validateProposed(FileID source, const DynamicArray<LineData>& lines, DynamicArray<FileID>& cycle) const;
@@ -36,4 +36,4 @@ private:
     reference_graph::Graph* graph_;
 };
 
-} // namespace papertrail
+} //namespace papertrail

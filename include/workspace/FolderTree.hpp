@@ -13,20 +13,20 @@ public:
     FolderTree(FolderTree&&) = delete;
     FolderTree& operator=(FolderTree&&) = delete;
 
-    // Returns the entry type, its stable ID, and its canonical path.
+    //get the entry type, id and full path
     PathLookupResult findPath(const char* path) const;
     StatusCode createFolder(const char* parent, const char* name);
     StatusCode insertDocument(const char* parent, FileID file, const char* name);
     StatusCode removeEntry(const char* path);
-    // Replaces output with document IDs in depth-first order on success.
+    //fill output with file ids in dfs order if the path is valid
     StatusCode enumerateDocumentsInSubtree(const char* path, DynamicArray<FileID>& output) const;
     StatusCode getParent(const char* path, FolderID& output) const;
     ExplorerListResult listChildren(const char* path, SortKey key = SortKey::Name,
                                     SortDirection direction = SortDirection::Ascending) const;
     BinResult moveToBin(const char* path, BinID bin);
-    // A null or empty destination/name uses the original parent/name.
+    //use the old parent or name if either argument is empty
     BinResult restoreFromBin(BinID bin, const char* destination, const char* name);
-    // Deletes a bin item and reports its document IDs before Workspace frees them.
+    //give workspace the file ids so it can free the docs
     StatusCode permanentlyDeleteBinItem(BinID bin, DynamicArray<FileID>& deletedDocuments);
     DiagnosticResult validate() const;
 
@@ -50,4 +50,4 @@ private:
     BinID lastBinId_ = 0;
 };
 
-} // namespace papertrail
+} //namespace papertrail

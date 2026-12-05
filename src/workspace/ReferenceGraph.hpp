@@ -69,5 +69,5 @@ StatusCode update(Graph& graph, Change change) {
     return status;
 }
 
-} // namespace reference_graph
-} // namespace papertrail
+} //namespace reference_graph
+} //namespace papertrail

@@ -38,6 +38,7 @@ StatusCode runPaperTrail(const char* script) {
         }
     }
 
+    //free the histories while the services are still alive
     StatusCode released = workspace.releaseDocumentHistories();
     if (released != StatusCode::Success) {
         cerr << "error: could not release document history\n";
@@ -48,7 +49,7 @@ StatusCode runPaperTrail(const char* script) {
     return status;
 }
 
-} // namespace
+} //namespace
 
 int main(int argc, char* argv[]) {
     if (argc > 2) {

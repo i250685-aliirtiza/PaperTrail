@@ -18,7 +18,7 @@ GraphRecord recordFor(FileID source, FileID target, int count) {
     return record;
 }
 
-} // namespace
+} //namespace
 
 LinkGraph::LinkGraph() : graph_(new Graph) {}
 LinkGraph::~LinkGraph() { delete graph_; }
@@ -97,12 +97,13 @@ GraphResult LinkGraph::related(FileID source, int depth) const {
     visited[start] = true;
     int current = 0;
     while (pending.pop(current)) {
+        //already added docs at this depth, stop following their links
         if (distance[current] == depth) continue;
         const DynamicArray<Edge>& edges = graph_->vertex(current).outgoing;
         for (int index = 0; index < edges.size(); ++index) {
             int neighbor = edges[index].neighbor;
             if (visited[neighbor]) continue;
-            visited[neighbor] = true;
+            visited[neighbor] = true; //mark it before queuing so it only gets queued once
             distance[neighbor] = distance[current] + 1;
             GraphRecord record = recordFor(source, graph_->vertex(neighbor).file, edges[index].count);
             record.distance = distance[neighbor];
@@ -134,4 +135,4 @@ DiagnosticResult LinkGraph::validate() const { return graph_->validate(); }
 void LinkGraph::cloneFrom(const LinkGraph& source) { graph_->copyFrom(*source.graph_); }
 void LinkGraph::swapWith(LinkGraph& other) { graph_->swapWith(*other.graph_); }
 
-} // namespace papertrail
+} //namespace papertrail

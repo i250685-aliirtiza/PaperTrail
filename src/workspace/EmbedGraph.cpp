@@ -50,12 +50,13 @@ DynamicArray<FileID> findCycle(const Graph& graph) {
             }
             int next = edges[frame.nextEdge].neighbor;
             if (active[next]) {
+                //back to a doc already on this path means theres a cycle
                 appendRoute(graph, next, frame.slot, parents, cycle);
                 cycle.pushBack(graph.vertex(next).file);
                 return cycle;
             }
             ++frame.nextEdge;
-            stack.push(frame);
+            stack.push(frame); //come back to check the next edge after the child
             if (!visited[next]) {
                 parents[next] = frame.slot;
                 visited[next] = true;
@@ -93,6 +94,7 @@ void appendExpansion(const Graph& graph, int index, const DynamicArray<LineData>
         DynamicArray<string> names = targets(line.text, true);
         for (int name = 0; name < names.size(); ++name) {
             int next = graph.resolve(document, names[name]);
+            //stop here if the target is missing or already on this path
             if (next < 0 || active[next]) {
                 ExpandedLine marker;
                 marker.depth = depth + 1;
@@ -107,7 +109,7 @@ void appendExpansion(const Graph& graph, int index, const DynamicArray<LineData>
     active[index] = false;
 }
 
-} // namespace
+} //namespace
 
 EmbedGraph::EmbedGraph() : graph_(new Graph) {}
 EmbedGraph::~EmbedGraph() { delete graph_; }
@@ -175,6 +177,7 @@ StatusCode EmbedGraph::validateProposed(FileID source, const char* text) const {
 StatusCode EmbedGraph::validateProposed(FileID source, const DynamicArray<LineData>& lines,
                                         DynamicArray<FileID>& cycle) const {
     if (!graph_->isLive(graph_->lookup(source))) return StatusCode::NotFound;
+    //test new text on a copy in case it makes a cycle
     Graph candidate;
     candidate.copyFrom(*graph_);
     StatusCode status = candidate.setText(source, nullptr, lines, true);
@@ -222,4 +225,4 @@ DiagnosticResult EmbedGraph::validate() const {
 void EmbedGraph::cloneFrom(const EmbedGraph& source) { graph_->copyFrom(*source.graph_); }
 void EmbedGraph::swapWith(EmbedGraph& other) { graph_->swapWith(*other.graph_); }
 
-} // namespace papertrail
+} //namespace papertrail

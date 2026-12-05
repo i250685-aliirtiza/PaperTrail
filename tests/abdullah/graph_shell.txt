@@ -1,4 +1,4 @@
-# Link example from section 5.8
+# link example from section 5.8
 mkdir food
 cd food
 new breakfast.txt
@@ -42,7 +42,7 @@ broken
 new market.txt
 broken
 
-# Embed example from section 5.9
+# embed example from section 5.9
 cd /
 new menu.txt
 new starters.txt
@@ -79,7 +79,7 @@ broken
 restore 3
 broken
 
-# A restore collision changes the path for every document in the folder.
+# a restore collision changes the path for every document in the folder
 rm food
 mkdir food
 restore 4
@@ -88,7 +88,7 @@ open recipes.txt
 related 2
 cd /
 
-# A restore that would heal an embed cycle must keep the item in the bin.
+# a restore that would heal an embed cycle must keep the item in the bin
 new first.txt
 new second.txt
 open second.txt

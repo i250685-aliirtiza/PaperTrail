@@ -7,6 +7,7 @@ using namespace std;
 Document::Document(FileID id, const string& name, Tick createdTick)
     : id_(id), name_(name), created_(createdTick), modified_(createdTick) {}
 
+//the avl member cleans up the working lines
 Document::~Document() {}
 
 FileID Document::getFileID() const { return id_; }
@@ -37,4 +38,4 @@ void Document::setBinned(bool binned) { binned_ = binned; }
 
 void Document::setName(const string& name) { name_ = name; }
 
-} // namespace papertrail
+} //namespace papertrail

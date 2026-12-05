@@ -35,6 +35,7 @@ inline bool readArguments(const char* text, DynamicArray<Argument>& arguments) {
             argument.quoted = true;
             ++text;
             while (*text != '\0' && *text != '"') {
+                //keep the quote when theres a backslash before it
                 if (*text == '\\' && text[1] == '"') {
                     ++text;
                 }
@@ -72,6 +73,7 @@ inline bool readNumber(const string& text, uint64_t& result) {
             return false;
         }
         int digit = character - '0';
+        //check for overflow before adding the next digit
         if (value > (limit - digit) / 10) {
             return false;
         }
@@ -111,5 +113,5 @@ inline StatusCode readEditArguments(const DynamicArray<Argument>& arguments, int
     return StatusCode::Success;
 }
 
-} // namespace command_input
-} // namespace papertrail
+} //namespace command_input
+} //namespace papertrail

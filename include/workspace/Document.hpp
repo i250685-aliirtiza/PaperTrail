@@ -3,45 +3,45 @@
 #include "../shared/Types.hpp"
 #include "OrderStatisticAVL.hpp"
 namespace papertrail {
-/** A Workspace-owned document. Owns working text; VersionControl owns HEAD and staging. */
+//workspace owns the document, it holds the working text
+//version control keeps the current commit and staged edits
 class Document {
 public:
-    /** Creates a new document; name is copied and both timestamps begin at createdTick.
-     * Caller: Workspace. Owns text and name; failure cannot publish a partial document. */
+    //copy the name and start both timestamps at createdTick
     Document(FileID id, const std::string& name, Tick createdTick);
-    /** Destroys working text and metadata; VersionControl must release history separately. */
+    //frees working text, version control frees history separately
     ~Document();
     Document(const Document&) = delete;
     Document& operator=(const Document&) = delete;
     Document(Document&&) = delete;
     Document& operator=(Document&&) = delete;
-    /** Returns immutable FileID, O(1); no mutation. */
+    //get the file id, it stays the same
     FileID getFileID() const;
-    /** Returns owned name by borrowed reference; invalidated on rename/destruction. */
+    //read the stored name by reference
     const std::string& getName() const;
-    /** Returns borrowed mutable working text; only VersionControl should change it. */
+    //version control uses this reference to edit the working text
     OrderStatisticAVL& getText();
-    /** Returns borrowed const working text; no ownership transfer. */
+    //read the working text by reference
     const OrderStatisticAVL& getText() const;
-    /** Returns number of current lines, O(1). */
+    //line count comes from the avl root size
     int getLineCount() const;
-    /** Returns sum of line byte lengths plus one newline per line; O(N) without caching. */
+    //sum the line bytes plus one newline per line
     int getSizeBytes() const;
-    /** Returns creation tick, O(1). */
+    //tick when the doc was created
     Tick getCreatedTick() const;
-    /** Returns tick of last successful save, or creation tick if never saved, O(1). */
+    //tick from the last save or creation
     Tick getModifiedTick() const;
-    /** VersionControl calls after successfully publishing save; rejected saves leave tick unchanged. */
+    //update this only after a save goes through
     void setModifiedTick(Tick tick);
-    /** Returns starred flag; used by Workspace listing, O(1). */
+    //star flag for the workspace listing
     bool isStarred() const;
-    /** Workspace changes metadata only after star/unstar validation. */
+    //workspace changes this after checking star or unstar
     void setStarred(bool starred);
-    /** Returns bin flag; no mutation, O(1). */
+    //true while the doc is in the bin
     bool isBinned() const;
-    /** Workspace changes bin flag as part of an atomic lifecycle transition. */
+    //workspace sets this when bin or restore goes through
     void setBinned(bool binned);
-    /** Workspace copies validated name on restore/rename with matching folder table update. */
+    //workspace updates the name along with the folder path
     void setName(const std::string& name);
 private:
     FileID id_{};
@@ -50,4 +50,4 @@ private:
     Tick created_{},modified_{};
     bool starred_{},binned_{};
 };
-} // namespace papertrail
+} //namespace papertrail

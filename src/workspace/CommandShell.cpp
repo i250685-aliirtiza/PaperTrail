@@ -378,7 +378,7 @@ void printLines(const Document& document, bool reverse) {
 bool printExpanded(const Document& document, const ExpandResult& result) {
     if (result.status != StatusCode::Success) return false;
 
-    // Expansion returns a depth-zero entry for each working line, followed by its embeds.
+    //depth zero is a working line, deeper lines come from embeds
     int rootLines = 0;
     for (int index = 0; index < result.lines.size(); ++index) {
         if (result.lines[index].depth == 0) ++rootLines;
@@ -572,7 +572,7 @@ StatusCode historyCommand(Workspace& workspace, VersionControl& versions, Confli
     return result.status;
 }
 
-} // namespace
+}
 
 struct CommandShell::ScriptInput {
     ScriptInput*& current;
@@ -643,6 +643,7 @@ StatusCode CommandShell::runScript(const char* path) {
         stripCarriageReturn(line);
         const char* command = skipSpaces(line.c_str());
         if (*command != '\0' && *command != '#') {
+            //print the prompt and command before running it
             cout << prompt() << line << '\n';
             executeLine(command);
         }
@@ -662,7 +663,7 @@ StatusCode CommandShell::executeLine(const char* line) {
         return StatusCode::NoOp;
     }
 
-    ++tick_;
+    ++tick_; //only reach this after skipping blank lines and comments
     bool checkThisCommand = checksEnabled_;
     StatusCode status = dispatch(line);
     string message = commandResult(line, status);
@@ -1157,4 +1158,4 @@ StatusCode CommandShell::resetForFuzz() {
     return status;
 }
 
-} // namespace papertrail
+}
