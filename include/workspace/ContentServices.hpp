@@ -12,10 +12,13 @@ public:
     explicit ContentServices(Workspace& workspace); ~ContentServices(); ContentServices(const ContentServices&) = delete; ContentServices& operator=(const ContentServices&) = delete; ContentServices(ContentServices&&) = delete; ContentServices& operator=(ContentServices&&) = delete;
     StatusCode prepareSavedChanges(FileID file,const OrderStatisticAVL& candidateSavedText,const RingQueue<Operation>& committedOperations,PreparedContentUpdate*& prepared);
     StatusCode prepareLifecycle(ContentLifecycleKind kind,const DynamicArray<FileID>& affectedDocuments,FileID forkSource,FileID forkDestination,PreparedContentUpdate*& prepared);
+    StatusCode prepareRestore(const DynamicArray<FileID>& files,
+                              const DynamicArray<std::string>& paths, PreparedContentUpdate*& prepared);
     void publishPrepared(PreparedContentUpdate*& prepared) noexcept;
     void cancelPrepared(PreparedContentUpdate*& prepared) noexcept;
     StatusCode validateEmbedChanges(FileID file,const OrderStatisticAVL& candidateSavedText) const;
     StatusCode wouldCreateEmbedCycle(FileID source,FileID target) const;
+    const DynamicArray<FileID>& lastEmbedCycle() const;
     SearchResult search(const char* query,bool prefix) const;
     GraphResult outgoingLinks(FileID source) const;
     GraphResult backlinks(FileID target) const;
@@ -28,6 +31,6 @@ public:
     FilterExperimentResult falsePositiveBloom(std::size_t bits,std::size_t hashes,std::size_t insertions,std::uint64_t seed) const;
     FilterExperimentResult falsePositiveCounting(std::size_t counters,std::size_t hashes,std::size_t insertions,std::uint64_t seed) const;
     DiagnosticResult validateAll() const; StatusCode resetForFuzz();
-private: void* implementation_{};
+private: struct Impl; Impl* implementation_;
 };
 }

@@ -1,0 +1,104 @@
+# Link example from section 5.8
+mkdir food
+cd food
+new breakfast.txt
+new recipes.txt
+new shopping.txt
+new market.txt
+new dessert.txt
+new notes.txt
+open breakfast.txt
+as alice add "See [[recipes.txt]]."
+save
+open recipes.txt
+as alice add "See [[breakfast.txt]] and [[shopping.txt]]."
+save
+open shopping.txt
+as alice add "See [[market.txt]]."
+save
+open dessert.txt
+as alice add "Try [[recipes.txt]] or [[recipes.txt]]."
+save
+open notes.txt
+as alice add "See [[ghost.txt]]."
+save
+open recipes.txt
+backlinks
+related 2
+cd .
+broken
+orphans
+new ghost.txt
+broken
+open ghost.txt
+backlinks
+rm market.txt
+broken
+restore 1
+broken
+rm market.txt
+emptybin
+broken
+new market.txt
+broken
+
+# Embed example from section 5.9
+cd /
+new menu.txt
+new starters.txt
+new sauces.txt
+new lunch.txt
+open sauces.txt
+as carol add "Mint chutney."
+save
+open starters.txt
+as bob add "Soup of the day."
+as bob embed sauces.txt
+save
+open menu.txt
+as alice add "Today's menu:"
+as alice embed starters.txt
+as bob add "Dessert: ice cream."
+save
+open sauces.txt
+as carol embed menu.txt
+status
+open lunch.txt
+as carol embed sauces.txt
+open sauces.txt
+as carol add "{{embed:menu.txt}}"
+save
+status
+show
+open menu.txt
+show
+open sauces.txt
+discard
+rm sauces.txt
+broken
+restore 3
+broken
+
+# A restore collision changes the path for every document in the folder.
+rm food
+mkdir food
+restore 4
+cd food_restored
+open recipes.txt
+related 2
+cd /
+
+# A restore that would heal an embed cycle must keep the item in the bin.
+new first.txt
+new second.txt
+open second.txt
+as alice embed first.txt
+save
+rm second.txt
+open first.txt
+as alice add "{{embed:second.txt}}"
+save
+restore 5
+bin
+broken
+exit

@@ -16,5 +16,5 @@ struct LineData { LineID id{}; std::string text; std::string author; };
 struct Posting { FileID file{}; LineID line{}; };
 struct GraphEdge { FileID other{}; std::uint32_t occurrences{}; };
 struct MissingAnchorNote { LineID line{}; LineID missingAnchor{}; };
-struct GraphRecord { FileID source{}; FileID target{}; std::string reference; std::size_t occurrences{}; bool resolved{}; };
+struct GraphRecord { FileID source{}; FileID target{}; std::string reference; std::size_t occurrences{}; bool resolved{}; int distance{}; };
 }

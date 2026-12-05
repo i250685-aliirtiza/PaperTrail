@@ -1,0 +1,29 @@
+# Create and navigate nested folders.
+mkdir notes
+cd notes
+mkdir drafts
+cd drafts
+pwd
+cd ..
+
+# Create a document and check name and extension sorting.
+new zebra.txt
+new apple.TXT
+ls name asc
+ls ext desc
+open apple.TXT
+as ann add "A \"quote\" at C:\notes"
+as ann edit 1 "Updated notes"
+as ann delete 0
+show
+save
+cd /
+
+# Restore the folder and check that its documents are still there.
+rm notes
+ls
+bin
+restore 1
+cd /notes
+ls
+exit
