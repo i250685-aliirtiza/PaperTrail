@@ -108,6 +108,22 @@ namespace papertrail {
             return true;
         }
 
+        /** Removes the element at index, shifts remaining elements left, and reports failure when out of bounds. */
+        bool removeAt(int index) {
+            if (index < 0 || index >= size_) {
+                return false;
+            }
+
+            T* removed = items_[index];
+            for (int next = index + 1; next < size_; ++next) {
+                items_[next - 1] = items_[next];
+            }
+            --size_;
+            items_[size_] = nullptr;
+            delete removed;
+            return true;
+        }
+
         // Ensures the requested capacity while keeping the existing elements and their order.
         void reserve(int requested) {
             if (requested < 0) {

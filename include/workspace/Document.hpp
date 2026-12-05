@@ -1,5 +1,4 @@
 #pragma once
-#include <cstddef>
 #include <string>
 #include "../shared/Types.hpp"
 #include "OrderStatisticAVL.hpp"
@@ -25,9 +24,9 @@ public:
     /** Returns borrowed const working text; no ownership transfer. */
     const OrderStatisticAVL& getText() const;
     /** Returns number of current lines, O(1). */
-    std::size_t getLineCount() const;
+    int getLineCount() const;
     /** Returns sum of line byte lengths plus one newline per line; O(N) without caching. */
-    std::size_t getSizeBytes() const;
+    int getSizeBytes() const;
     /** Returns creation tick, O(1). */
     Tick getCreatedTick() const;
     /** Returns tick of last successful save, or creation tick if never saved, O(1). */

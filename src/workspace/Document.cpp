@@ -17,9 +17,9 @@ OrderStatisticAVL& Document::getText() { return text_; }
 
 const OrderStatisticAVL& Document::getText() const { return text_; }
 
-size_t Document::getLineCount() const { return text_.lineCount(); }
+int Document::getLineCount() const { return text_.lineCount(); }
 
-size_t Document::getSizeBytes() const { return text_.sizeBytes(); }
+int Document::getSizeBytes() const { return text_.sizeBytes(); }
 
 Tick Document::getCreatedTick() const { return created_; }
 

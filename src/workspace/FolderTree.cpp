@@ -139,10 +139,10 @@ int compareNames(const char* first, const char* second) {
 }
 
 const char* extension(const string& name) {
-    auto dot = name.find_last_of('.');
-    if (dot == string::npos) {
+    if (name.find_last_of('.') == string::npos) {
         return "";
     }
+    int dot = static_cast<int>(name.find_last_of('.'));
     return name.c_str() + dot + 1;
 }
 
@@ -156,13 +156,15 @@ string restoredName(const string& name, int attempt) {
         suffix = "_restored" + to_string(attempt);
     }
 
-    size_t dot = name.find_last_of('.');
-    string base = name.substr(0, dot);
+    int room = 32 - static_cast<int>(suffix.size());
+    string base = name;
     string ending;
-    if (dot != string::npos) {
-        ending = name.substr(dot, 32 - suffix.size());
+    if (name.find_last_of('.') != string::npos) {
+        int dot = static_cast<int>(name.find_last_of('.'));
+        base = name.substr(0, dot);
+        ending = name.substr(dot, room);
     }
-    return base.substr(0, 32 - suffix.size() - ending.size()) + suffix + ending;
+    return base.substr(0, room - static_cast<int>(ending.size())) + suffix + ending;
 }
 
 } // namespace

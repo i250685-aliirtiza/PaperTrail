@@ -4,6 +4,33 @@ namespace papertrail {
 
 using namespace std;
 
+namespace {
+
+StatusCode checkLine(const string& text, const string& author) {
+    if (text.size() > 200) {
+        return StatusCode::TextTooLong;
+    }
+    for (char character : text) {
+        if (character == '\r' || character == '\n' || character == '\0') {
+            return StatusCode::InvalidText;
+        }
+    }
+    if (author.empty() || author.size() > 16) {
+        return StatusCode::InvalidAuthor;
+    }
+    for (char character : author) {
+        bool letter = (character >= 'A' && character <= 'Z') ||
+                      (character >= 'a' && character <= 'z');
+        bool digit = character >= '0' && character <= '9';
+        if (!letter && !digit) {
+            return StatusCode::InvalidAuthor;
+        }
+    }
+    return StatusCode::Success;
+}
+
+} // namespace
+
 struct OrderStatisticAVL::Node {
     LineData line;
     Node* left = nullptr;
@@ -187,11 +214,62 @@ struct OrderStatisticAVL::Node {
         }
     }
 
-    static size_t sizeBytes(const Node* node) {
+    static int sizeBytes(const Node* node) {
         if (node == nullptr) {
             return 0;
         }
-        return sizeBytes(node->left) + node->line.text.size() + 1 + sizeBytes(node->right);
+        return sizeBytes(node->left) + static_cast<int>(node->line.text.size()) + 1 + sizeBytes(node->right);
+    }
+
+    static StatusCode copySubtree(const Node* source, Node*& copy, Node* parent,
+                                  HashMap<LineID, Node*>& lookup) {
+        if (source == nullptr) {
+            return StatusCode::Success;
+        }
+
+        copy = new Node(source->line);
+        copy->parent = parent;
+        if (!lookup.insert(copy->line.id, copy)) {
+            return StatusCode::InternalError;
+        }
+        StatusCode status = copySubtree(source->left, copy->left, copy, lookup);
+        if (status != StatusCode::Success) {
+            return status;
+        }
+        status = copySubtree(source->right, copy->right, copy, lookup);
+        copy->update();
+        return status;
+    }
+
+    static const char* checkSubtree(const Node* node, const Node* parent,
+                                    const HashMap<LineID, Node*>& lookup) {
+        if (node == nullptr) {
+            return nullptr;
+        }
+        if (node->parent != parent) {
+            return "Incorrect AVL parent pointer";
+        }
+        Node* indexed = nullptr;
+        if (node->line.id == 0 || !lookup.find(node->line.id, indexed) || indexed != node) {
+            return "Incorrect LineID lookup";
+        }
+        if (node->subtreeSize != 1 + count(node->left) + count(node->right)) {
+            return "Incorrect AVL subtree size";
+        }
+        int tallerHeight = getHeight(node->left);
+        if (getHeight(node->right) > tallerHeight) {
+            tallerHeight = getHeight(node->right);
+        }
+        int balance = node->balance();
+        if (node->height != tallerHeight + 1 || balance < -1 || balance > 1) {
+            return "Incorrect AVL height or balance";
+        }
+
+        const char* issue = checkSubtree(node->left, node, lookup);
+        if (issue != nullptr) {
+            return issue;
+        }
+        return checkSubtree(node->right, node, lookup);
     }
 };
 
@@ -201,22 +279,176 @@ OrderStatisticAVL::~OrderStatisticAVL() {
     Node::destroy(root_);
 }
 
-size_t OrderStatisticAVL::lineCount() const {
-    return static_cast<size_t>(Node::count(root_));
+int OrderStatisticAVL::lineCount() const {
+    return Node::count(root_);
 }
 
-size_t OrderStatisticAVL::sizeBytes() const {
+int OrderStatisticAVL::sizeBytes() const {
     return Node::sizeBytes(root_);
 }
 
-bool OrderStatisticAVL::getByPosition(size_t position, LineData& output) const {
-    if (position == 0 || position > lineCount()) {
+bool OrderStatisticAVL::getByPosition(int position, LineData& output) const {
+    if (position <= 0 || position > lineCount()) {
         return false;
     }
 
-    const Node* node = Node::select(root_, static_cast<int>(position));
+    const Node* node = Node::select(root_, position);
     output = node->line;
     return true;
+}
+
+bool OrderStatisticAVL::getById(LineID id, LineData& output) const {
+    Node* node = nullptr;
+    if (!lineLookup_.find(id, node)) {
+        return false;
+    }
+    output = node->line;
+    return true;
+}
+
+bool OrderStatisticAVL::getPosition(LineID id, int& output) const {
+    Node* node = nullptr;
+    if (!lineLookup_.find(id, node)) {
+        return false;
+    }
+    output = node->position();
+    return true;
+}
+
+bool OrderStatisticAVL::getPreviousId(LineID id, LineID& output) const {
+    int position = 0;
+    if (!getPosition(id, position)) {
+        return false;
+    }
+    output = 0;
+    if (position > 1) {
+        output = Node::select(root_, position - 1)->line.id;
+    }
+    return true;
+}
+
+StatusCode OrderStatisticAVL::insertAfter(LineID anchor, const LineData& line) {
+    if (line.id == 0) {
+        return StatusCode::InvalidArgument;
+    }
+    if (lineCount() >= 5000) {
+        return StatusCode::CapacityExceeded;
+    }
+    if (lineLookup_.contains(line.id)) {
+        return StatusCode::AlreadyExists;
+    }
+    StatusCode status = checkLine(line.text, line.author);
+    if (status != StatusCode::Success) {
+        return status;
+    }
+
+    int position = 0;
+    if (anchor != 0 && !getPosition(anchor, position)) {
+        return StatusCode::NotFound;
+    }
+
+    // Keep the map and the tree in sync if adding the map entry fails.
+    struct PendingLine {
+        HashMap<LineID, Node*>& lookup;
+        Node* node;
+
+        ~PendingLine() {
+            if (node != nullptr) {
+                lookup.erase(node->line.id);
+                delete node;
+            }
+        }
+    } pending{lineLookup_, new Node(line)};
+
+    if (!lineLookup_.insert(line.id, pending.node)) {
+        return StatusCode::InternalError;
+    }
+    root_ = Node::insertAt(root_, position + 1, pending.node);
+    pending.node = nullptr;
+    return StatusCode::Success;
+}
+
+StatusCode OrderStatisticAVL::editById(LineID id, const char* text, const char* author, LineData& oldLine) {
+    Node* node = nullptr;
+    if (!lineLookup_.find(id, node)) {
+        return StatusCode::NotFound;
+    }
+    if (text == nullptr) {
+        return StatusCode::InvalidText;
+    }
+    if (author == nullptr) {
+        return StatusCode::InvalidAuthor;
+    }
+
+    string newText = text;
+    string newAuthor = author;
+    StatusCode status = checkLine(newText, newAuthor);
+    if (status != StatusCode::Success) {
+        return status;
+    }
+    oldLine = node->line;
+    node->line.text.swap(newText);
+    node->line.author.swap(newAuthor);
+    return StatusCode::Success;
+}
+
+StatusCode OrderStatisticAVL::eraseById(LineID id, LineData& removed, LineID& previous) {
+    Node* node = nullptr;
+    if (!lineLookup_.find(id, node)) {
+        return StatusCode::NotFound;
+    }
+    int position = node->position();
+    LineID previousId = 0;
+    if (position > 1) {
+        previousId = Node::select(root_, position - 1)->line.id;
+    }
+    LineData oldLine = node->line;
+    if (!lineLookup_.erase(id)) {
+        return StatusCode::InternalError;
+    }
+
+    root_ = Node::eraseAt(root_, position);
+    removed.id = oldLine.id;
+    removed.text.swap(oldLine.text);
+    removed.author.swap(oldLine.author);
+    previous = previousId;
+    return StatusCode::Success;
+}
+
+StatusCode OrderStatisticAVL::cloneFrom(const OrderStatisticAVL& source) {
+    if (this == &source) {
+        return StatusCode::Success;
+    }
+    OrderStatisticAVL copy;
+    StatusCode status = Node::copySubtree(source.root_, copy.root_, nullptr, copy.lineLookup_);
+    if (status == StatusCode::Success) {
+        swapWith(copy);
+    }
+    return status;
+}
+
+void OrderStatisticAVL::swapWith(OrderStatisticAVL& other) noexcept {
+    Node* oldRoot = root_;
+    root_ = other.root_;
+    other.root_ = oldRoot;
+    lineLookup_.swapWith(other.lineLookup_);
+}
+
+void OrderStatisticAVL::clear() {
+    lineLookup_.clear();
+    Node::destroy(root_);
+    root_ = nullptr;
+}
+
+DiagnosticResult OrderStatisticAVL::validateInvariants() const {
+    const char* issue = Node::checkSubtree(root_, nullptr, lineLookup_);
+    if (issue != nullptr) {
+        return {StatusCode::InternalError, issue};
+    }
+    if (lineLookup_.size() != static_cast<unsigned int>(lineCount())) {
+        return {StatusCode::InternalError, "Incorrect LineID lookup size"};
+    }
+    return {StatusCode::Success, ""};
 }
 
 } // namespace papertrail

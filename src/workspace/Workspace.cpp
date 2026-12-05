@@ -11,7 +11,7 @@ using namespace std;
 namespace {
 
 string parentPath(const string& path) {
-    size_t slash = path.find_last_of('/');
+    int slash = static_cast<int>(path.find_last_of('/'));
     if (slash == 0) {
         return "/";
     }
@@ -26,10 +26,10 @@ bool isInside(const string& path, const string& folder) {
 string sortText(const ExplorerEntry& entry, SortKey key) {
     string value = entry.name;
     if (key == SortKey::Extension) {
-        size_t dot = value.find_last_of('.');
-        if (dot == string::npos) {
+        if (value.find_last_of('.') == string::npos) {
             return "";
         }
+        int dot = static_cast<int>(value.find_last_of('.'));
         value.erase(0, dot + 1);
     }
     for (char& letter : value) {

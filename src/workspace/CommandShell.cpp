@@ -2,83 +2,15 @@
 #include "../../include/workspace/Workspace.hpp"
 #include "../../include/workspace/Document.hpp"
 #include "../../include/version/VersionControl.hpp"
+#include "CommandInput.hpp"
 #include <iostream>
 
 namespace papertrail {
 
 using namespace std;
+using namespace command_input;
 
 namespace {
-
-struct Argument {
-    string text;
-    bool quoted = false;
-};
-
-bool isSpace(char character) {
-    return character == ' ' || character == '\t' || character == '\r' || character == '\n';
-}
-
-const char* skipSpaces(const char* text) {
-    while (isSpace(*text)) {
-        ++text;
-    }
-    return text;
-}
-
-bool readArguments(const char* text, DynamicArray<Argument>& arguments) {
-    text = skipSpaces(text);
-    while (*text != '\0') {
-        Argument argument;
-        if (*text == '"') {
-            argument.quoted = true;
-            ++text;
-            while (*text != '\0' && *text != '"') {
-                if (*text == '\\' && text[1] == '"') {
-                    ++text;
-                }
-                argument.text += *text++;
-            }
-            if (*text != '"') {
-                return false;
-            }
-            ++text;
-            if (*text != '\0' && !isSpace(*text)) {
-                return false;
-            }
-        } else {
-            while (*text != '\0' && !isSpace(*text)) {
-                if (*text == '"') {
-                    return false;
-                }
-                argument.text += *text++;
-            }
-        }
-        arguments.pushBack(argument);
-        text = skipSpaces(text);
-    }
-    return true;
-}
-
-bool readNumber(const string& text, uint64_t& result) {
-    if (text.empty()) {
-        return false;
-    }
-    const uint64_t limit = static_cast<uint64_t>(-1);
-    uint64_t value = 0;
-    for (char character : text) {
-        if (character < '0' || character > '9') {
-            return false;
-        }
-        int digit = character - '0';
-        if (value > (limit - digit) / 10) {
-            return false;
-        }
-        value = value * 10 + digit;
-    }
-    result = value;
-    return true;
-}
 
 bool readSortKey(const string& text, SortKey& key) {
     if (text == "name") {
@@ -132,9 +64,9 @@ StatusCode list(Workspace& workspace, const DynamicArray<Argument>& arguments) {
 }
 
 void printLines(const Document& document, bool reverse) {
-    size_t count = document.getLineCount();
-    for (size_t index = 0; index < count; ++index) {
-        size_t position = index + 1;
+    int count = document.getLineCount();
+    for (int index = 0; index < count; ++index) {
+        int position = index + 1;
         if (reverse) {
             position = count - index;
         }
@@ -151,7 +83,7 @@ void printAuthors(const Document& document) {
         int lines;
     };
     DynamicArray<AuthorCount> authors;
-    for (size_t position = 1; position <= document.getLineCount(); ++position) {
+    for (int position = 1; position <= document.getLineCount(); ++position) {
         LineData line;
         if (document.getText().getByPosition(position, line)) {
             int index = 0;
@@ -171,26 +103,10 @@ void printAuthors(const Document& document) {
 }
 
 StatusCode edit(Workspace& workspace, VersionControl& versions, const DynamicArray<Argument>& arguments) {
-    if (arguments.size() < 4 || arguments[1].quoted || arguments[2].quoted) {
-        return StatusCode::InvalidArgument;
-    }
-    const string& action = arguments[2].text;
-    bool usesPosition = action == "insert" || action == "edit" || action == "delete";
-    int expected = 4;
-    if (action == "insert" || action == "edit") {
-        expected = 5;
-    }
-    if (arguments.size() != expected || (!usesPosition && action != "add" && action != "embed")) {
-        return StatusCode::InvalidArgument;
-    }
-    bool usesText = action == "add" || action == "insert" || action == "edit";
-    if (arguments[expected - 1].quoted != usesText) {
-        return StatusCode::InvalidArgument;
-    }
-    uint64_t position = 0;
-    if (usesPosition && (arguments[3].quoted || !readNumber(arguments[3].text, position) ||
-                         position > static_cast<size_t>(-1))) {
-        return StatusCode::InvalidPosition;
+    int position = 0;
+    StatusCode status = readEditArguments(arguments, position);
+    if (status != StatusCode::Success) {
+        return status;
     }
 
     Document* document = workspace.getCurrentDocument();
@@ -198,16 +114,17 @@ StatusCode edit(Workspace& workspace, VersionControl& versions, const DynamicArr
         return StatusCode::NoOpenDocument;
     }
     const char* author = arguments[1].text.c_str();
-    const char* value = arguments[expected - 1].text.c_str();
+    const string& action = arguments[2].text;
+    const char* value = arguments[arguments.size() - 1].text.c_str();
     EditResult result;
     if (action == "add") {
         result = versions.addLine(*document, author, value);
     } else if (action == "insert") {
-        result = versions.insertLine(*document, static_cast<size_t>(position), author, value);
+        result = versions.insertLine(*document, position, author, value);
     } else if (action == "edit") {
-        result = versions.editLine(*document, static_cast<size_t>(position), author, value);
+        result = versions.editLine(*document, position, author, value);
     } else if (action == "delete") {
-        result = versions.deleteLine(*document, static_cast<size_t>(position), author);
+        result = versions.deleteLine(*document, position, author);
     } else {
         result = versions.embedLine(*document, author, value);
     }
@@ -422,9 +339,9 @@ StatusCode CommandShell::dispatch(const char* command) {
         }
         PropertiesResult props = workspace_->getProperties(found.file);
         if (props.status == StatusCode::Success) {
-            size_t dot = props.name.find_last_of('.');
             string extension;
-            if (dot != string::npos) {
+            if (props.name.find_last_of('.') != string::npos) {
+                int dot = static_cast<int>(props.name.find_last_of('.'));
                 extension = props.name.substr(dot + 1);
             }
             cout << props.name << " | extension=" << extension << " lines=" << props.lines
