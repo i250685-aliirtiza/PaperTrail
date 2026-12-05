@@ -1,23 +1,35 @@
+
 #pragma once
 #include <string>
 #include "../shared/Types.hpp"
+using namespace std;
+
 namespace papertrail {
 class Operation {
+private:
+    OperationType type_{};
+    LineID line_{};
+    LineID related_{};
+
+    string oldText_, newText_;
+    string oldAuthor_, newAuthor_;
+
 public:
     Operation();
-    static Operation insert(LineID newLine,LineID anchor,const std::string& text,const std::string& author);
-    static Operation remove(LineID line,LineID previous,const std::string& oldText,const std::string& oldAuthor);
-    static Operation edit(LineID line,const std::string& oldText,const std::string& newText,const std::string& oldAuthor,const std::string& newAuthor);
+
+    static Operation insert(LineID newLine,LineID anchor,const string& text,const string& author);
+    static Operation remove(LineID line,LineID previous,const string& oldText,const string& oldAuthor);
+    static Operation edit(LineID line,const string& oldText,const string& newText,const string& oldAuthor,const string& newAuthor);
+
     OperationType type() const;
     LineID lineID() const;
     LineID relatedLineID() const;
-    const std::string& oldText() const;
-    const std::string& newText() const;
-    const std::string& oldAuthor() const;
-    const std::string& newAuthor() const;
+
+    const string& oldText() const;
+    const string& newText() const;
+    const string& oldAuthor() const;
+    const string& newAuthor() const;
+
     Operation inverse() const;
-private:
-    OperationType type_{}; LineID line_{}; LineID related_{};
-    std::string oldText_,newText_,oldAuthor_,newAuthor_;
 };
 }
